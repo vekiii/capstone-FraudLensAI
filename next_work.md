@@ -1,3 +1,19 @@
+## RAG korpus v2 — 3. decembar 2026.
+
+Na grani `feature/rag-corpus-v2` (od `main` `bee6ff9`, ništa nije commitovano)
+korpus je proširen na 32 kataloška izvora. Od njih je 25 engleskih konvertovano
+u Markdown: 22 javna, a 3 licencirana stoje samo u ignorisanom `documents/local/`.
+Napravljeni su manifest v2 i chunker v2. Manifest ima 31 dokument (6 autorskih iz
+v1 sa postojećim pregledom i 25 na čekanju) i status `draft`. `stage()` daje 868
+pasusa (medijana 820 znakova, najviše 1.592). Objavljivanje draft korpusa se
+odbija, a v1 identitet `corpus_2fa1aa…` je nepromenjen. Testovi znanja: 40 prošlo.
+Ceo backend: 1.431 prošlo. Padovi su artefaktni i bridge padovi koji postoje i
+na čistom `HEAD`-u.
+[Dokaz](evidence/tasks/rag-corpus-v2-2026-12-03.md).
+
+Sledeći korak je ljudski pregled 25 konvertovanih dokumenata u `review` blokovima
+manifesta, pa embedding indeks nad `passage_context` putanjama naslova.
+
 ## Integracija Feature 006 — 24. novembar 2026.
 
 Na grani `integration/capstone-evaluation-evidence`, od `main` commita

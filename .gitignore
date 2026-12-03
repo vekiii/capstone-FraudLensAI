@@ -46,3 +46,6 @@ junit.xml
 
 third_party/Multi-GNN/
 third_party/TabGT/
+
+# Licensed knowledge-source conversions stay local (see data/knowledge/sources/README.md)
+/data/knowledge/fraudlens-aml-knowledge-v2/documents/local/

@@ -1,0 +1,20 @@
+{
+  "configuration_version": 2,
+  "algorithm": "bm25",
+  "status": "demo_heuristic_unvalidated",
+  "k1": 1.2,
+  "b": 0.75,
+  "normalization": [
+    "NFKC",
+    "casefold"
+  ],
+  "tokenization": "Unicode alphanumeric sequences",
+  "term_policy": "deduplicate query terms; sum in ascending normalized-token order",
+  "tie_break": "passage_id ascending",
+  "maximum_results": 5,
+  "adequacy_cutoff": 0.5,
+  "cutoff_status": "Copied from fraudlens-aml-knowledge-v1 so a reviewed v2 corpus can be prepared; 0.5 is the v1 demo heuristic and has not been evaluated on v2.",
+  "glossary": null,
+  "body_only": true,
+  "corpus": "fraudlens-aml-knowledge-v2"
+}

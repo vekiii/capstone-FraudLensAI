@@ -1,0 +1,1142 @@
+{
+  "manifest_version": 2,
+  "corpus_id": "fraudlens-aml-knowledge-v2",
+  "status": "draft",
+  "documents": [
+    {
+      "path": "authored/sim-review.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:13:38Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "sim-review",
+        "title": "Simulated review and escalation",
+        "origin_kind": "simulated",
+        "source_uri": "local:fraudlens/sim-review",
+        "published_at": "2026-11-14",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "SIMULATED - educational; not bank policy",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Original authored educational prose; no third-party bulk text reproduced.",
+        "content_sha256": "4a18944611dc634b6f4a099ebdcaf649b405a1243917443086d2f8853e3b07ae",
+        "included_sections": [
+          "Review"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "authored/sim-citation.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:15:33Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "sim-citation",
+        "title": "Simulated narrative and citation",
+        "origin_kind": "simulated",
+        "source_uri": "local:fraudlens/sim-citation",
+        "published_at": "2026-11-14",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "SIMULATED - educational; not bank policy",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Original authored educational prose; no third-party bulk text reproduced.",
+        "content_sha256": "7285d239e0a34b3868559035e5e64479af1d83ae505f0886528117d48a1f9044",
+        "included_sections": [
+          "Narrative"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "authored/sim-missing.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:20:01Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "sim-missing",
+        "title": "Simulated missing and conflicting facts",
+        "origin_kind": "simulated",
+        "source_uri": "local:fraudlens/sim-missing",
+        "published_at": "2026-11-14",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "SIMULATED - educational; not bank policy",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Original authored educational prose; no third-party bulk text reproduced.",
+        "content_sha256": "6e5ee8f44a5a9653dac71b431b4c7cec704a30e99d1f09db38598fff33e138b4",
+        "included_sections": [
+          "Missingness"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "authored/ibm-guide.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:20:01Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "ibm-guide",
+        "title": "IBM synthetic data field limitations",
+        "origin_kind": "dataset_guide",
+        "source_uri": "https://github.com/IBM/AML-Data/blob/main/README.md",
+        "published_at": null,
+        "unknown_date_reason": "Repository source has no publication date declared in the inspected README.",
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "Synthetic benchmark - no real-customer claim",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Original authored educational prose; no third-party bulk text reproduced.",
+        "content_sha256": "f9c01b0d842287cc3b797e01ac3a23085b699edcceec46d432295132ac7f2ff4",
+        "included_sections": [
+          "Field limitations"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "authored/us-records.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:20:01Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "us-records",
+        "title": "US supporting records: historical guidance",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/statutes-regulations/guidance/suspicious-activity-report-supporting-documentation",
+        "published_at": "2007-06-13",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "United States - historical 2007 guidance, not Serbian law",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Short attributed excerpt (under 25 quoted words per source) plus original authored summary, not full-text reproduction or an invented license. Human reuse/applicability review recorded in review metadata; no website-wide license claimed.",
+        "content_sha256": "971fb8be66ebd2795982b46bca9173713ceb9578a06307be3dcd41fff1ef2f6b",
+        "included_sections": [
+          "Supporting documentation"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "authored/us-confidentiality.md",
+      "source": {
+        "catalog_id": null,
+        "raw_sha256": null,
+        "redistribution": "authored"
+      },
+      "review": {
+        "status": "reviewed",
+        "reviewed_by": "Milan Gavrić",
+        "reviewed_at": "2026-11-14T10:20:01Z",
+        "notes": "Reviewed in fraudlens-aml-knowledge-v1; copied unchanged."
+      },
+      "metadata": {
+        "doc_id": "us-confidentiality",
+        "title": "US affiliate confidentiality",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/statutes-regulations/guidance/sharing-suspicious-activity-reports-depository-institutions",
+        "published_at": "2010-11-23",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-11-14T00:00:00Z",
+        "jurisdiction": "United States - historical 2010 guidance, not Serbian law",
+        "version": "authored-v1-2026-11-14",
+        "reuse_terms": "Short attributed excerpt (under 25 quoted words per source) plus original authored summary, not full-text reproduction or an invented license. Human reuse/applicability review recorded in review metadata; no website-wide license claimed.",
+        "content_sha256": "f0787d7c21d1df278081a5c70dd996a60f3d86d12a601e6e9d46e30874d9e866",
+        "included_sections": [
+          "Scope"
+        ],
+        "applicability_notes": "Human-reviewed educational source. Historical US sources are not Serbian law. Authored summaries are not original source quotations."
+      }
+    },
+    {
+      "path": "fincen-sar-narrative-guidance-2003.md",
+      "source": {
+        "catalog_id": "fincen-sar-narrative-guidance-2003",
+        "raw_sha256": "937153099158eb92aa5dcd5c6d95967a17b4313bda19180baa908661f43c48c6",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-sar-narrative-guidance-2003",
+        "title": "Guidance on Preparing a Complete & Sufficient Suspicious Activity Report Narrative",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/shared/sarnarrcompletguidfinal_112003.pdf",
+        "published_at": null,
+        "unknown_date_reason": "The source gives only a partial publication date: 2003-11.",
+        "retrieved_at": "2026-12-03T11:58:58Z",
+        "jurisdiction": "US (historical guidance; not Serbian law)",
+        "version": "source-sha256:937153099158eb92aa5dcd5c6d95967a17b4313bda19180baa908661f43c48c6",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "afe52412137d8d6f9484a3c94a7053c29007d70ce041a24a62e8cfdb7000444b",
+        "included_sections": [
+          "Introduction",
+          "Collecting Information for the SAR Narrative",
+          "Organizing Information in the SAR Narrative",
+          "Appendices",
+          "Examples of SARs Filed by Depository Institutions",
+          "Examples of SARs Filed by Money Services Businesses (SAR-MSBs)",
+          "Examples of SARs Filed by Broker-Dealers (SAR-SFs)",
+          "Examples of SARs Filed By Casinos and Card Clubs (SAR-Cs)"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical guidance; not Serbian law). US federal material is not Serbian law. Relevance: Five Ws plus method of operation narrative structure, sufficient vs. insufficient narrative examples; directly maps to the investigation report. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-sar-faqs-2025.md",
+      "source": {
+        "catalog_id": "fincen-sar-faqs-2025",
+        "raw_sha256": "5ed61b76f65ca1640f2d40e1afe3db40c77622620e81aefd08bc5273e0de4cac",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-sar-faqs-2025",
+        "title": "Frequently Asked Questions Regarding Suspicious Activity Reporting Requirements (October 2025)",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/statutes-regulations/guidance/frequently-asked-questions-regarding-suspicious-activity",
+        "published_at": "2025-10-09",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:58:58Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:5ed61b76f65ca1640f2d40e1afe3db40c77622620e81aefd08bc5273e0de4cac",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "31303079be30d004c459e95cc1e10a8a603a0461fcb247791ae6ce71fd36ff15",
+        "included_sections": [
+          "Overview",
+          "Question 1: SAR Filings for Potential Structuring-related Activity",
+          "Question 2: Continuing Activity Reviews",
+          "Question 3: Continuing Activity Reviews – Timeline",
+          "Question 4: No SAR Documentation"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Structuring near the 10,000 USD threshold, continuing-activity reviews, documenting no-SAR decisions. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-joint-sar-faqs-2021.md",
+      "source": {
+        "catalog_id": "fincen-joint-sar-faqs-2021",
+        "raw_sha256": "37cca403f5b374d5770ffbc5c39e8501f7dfacd5fc6a93cb0c61fa49eb893fe5",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-joint-sar-faqs-2021",
+        "title": "Answers to Frequently Asked Bank Secrecy Act Questions (Joint SAR FAQs, January 2021)",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/2021-01/Joint%20SAR%20FAQs%20Final%20508.pdf",
+        "published_at": "2021-01-19",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:58:58Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:37cca403f5b374d5770ffbc5c39e8501f7dfacd5fc6a93cb0c61fa49eb893fe5",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "abba8229986069fc1595d022619e2dd1198e53fe5d547a7534bc8b58e631dac2",
+        "included_sections": [
+          "Overview",
+          "Question 1: Requests by Law Enforcement for Financial Institutions to Maintain Accounts",
+          "Question 2: Receipt of Grand Jury Subpoenas/Law Enforcement Inquiries and SAR Filing",
+          "Question 3: Maintaining a Customer Relationship Following the Filing of a SAR or Multiple SARs",
+          "Question 4: SAR Filing on Negative News Identified in Media Searches",
+          "Question 5: SAR Monitoring on Multiple Negative Media Alerts",
+          "Question 6: Information in Data Fields and Narrative",
+          "Question 7: SAR Character Limits"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Narrative focus, what not to repeat, narrative length limits, SAR decision questions. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-sar-filing-instructions.md",
+      "source": {
+        "catalog_id": "fincen-sar-filing-instructions",
+        "raw_sha256": "5f6c3934ed135e1d7d076a5d43b09f4a5cd5bc1e776fa6fd5629043ff7d0e04d",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-sar-filing-instructions",
+        "title": "FinCEN Suspicious Activity Report (FinCEN SAR) Electronic Filing Instructions",
+        "origin_kind": "official",
+        "source_uri": "https://bsaefiling.fincen.gov/resources/FinCENSARFilingInstructions.pdf",
+        "published_at": null,
+        "unknown_date_reason": "The source page does not state a publication date.",
+        "retrieved_at": "2026-12-03T11:59:00Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:5f6c3934ed135e1d7d076a5d43b09f4a5cd5bc1e776fa6fd5629043ff7d0e04d",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "9b4fa7543591de97beb058d82257e903a4da6ed7b22bf02c56ab5710b5a6eaf1",
+        "included_sections": [
+          "FinCEN Suspicious Activity Reporting (SAR) Filing Instructions",
+          "1. Confidentiality of FinCEN SARs",
+          "2. FinCEN SAR Sharing",
+          "3. Prohibition on Disclosures by Financial Institutions",
+          "4. Prohibition on Disclosures by Government Authorities",
+          "5. FinCEN SAR Filing Instructions",
+          "6. FinCEN SAR Electronic Filing Instructions",
+          "Part I Subject Information",
+          "Part II Suspicious Activity Information",
+          "Part III Information about Financial Institution Where Activity Occurred",
+          "Part IV Filing Institution Contact Information",
+          "Part V Suspicious Activity Information – Narrative"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Suspicious activity categories (structuring, fraud, money laundering) and the narrative section rules. Large document; select sections. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2007-g003-supporting-documentation.md",
+      "source": {
+        "catalog_id": "fincen-fin-2007-g003-supporting-documentation",
+        "raw_sha256": "7d451c7aff2b6166ac659a7b68558737b648fc6f159cc0191f0e9ff2fb35f8cf",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2007-g003-supporting-documentation",
+        "title": "FIN-2007-G003 Suspicious Activity Report Supporting Documentation",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/shared/Supporting_Documentation_Guidance.pdf",
+        "published_at": "2007-06-13",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:01Z",
+        "jurisdiction": "US (historical guidance; not Serbian law)",
+        "version": "source-sha256:7d451c7aff2b6166ac659a7b68558737b648fc6f159cc0191f0e9ff2fb35f8cf",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "0c244bc1200ae5c74d514f0bc076f14ccbc78264e0ad760e3e7800d95ad021aa",
+        "included_sections": [
+          "Overview",
+          "(1) Disclosure of Supporting Documentation to FinCEN and Appropriate Law Enforcement or Supervisory Agencies",
+          "(2) What Constitutes Supporting Documentation",
+          "(3) No Legal Process is Required for Disclosure of Supporting Documentation"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical guidance; not Serbian law). US federal material is not Serbian law. Relevance: Full text of the source that v1 document us-records only excerpts. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-sar-common-errors-2007.md",
+      "source": {
+        "catalog_id": "fincen-sar-common-errors-2007",
+        "raw_sha256": "305e2710b30e405d966497b516f7b14c03dc7587ff446fe954642acba2dad607",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-sar-common-errors-2007",
+        "title": "Suggestions for Addressing Common Errors Noted in Suspicious Activity Reporting",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/shared/SAR_Common_Errors_Web_Posting.pdf",
+        "published_at": "2007-10-10",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:02Z",
+        "jurisdiction": "US (historical guidance; not Serbian law)",
+        "version": "source-sha256:305e2710b30e405d966497b516f7b14c03dc7587ff446fe954642acba2dad607",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "200f54b08c339361cc4392a729e666becd81b341f898fd5bbce965df7ccde373",
+        "included_sections": [
+          "Overview",
+          "(1) The Importance of Complete SAR Narratives",
+          "Failure to Explain Information in Supporting Documents: All SAR Form Instructions",
+          "(2) Responses in Fields of Critical Value",
+          "Missing or Incomplete Filer Employer Identification Number (“EIN”): The EIN of",
+          "Invalid Subject Social Security Number (“SSN”)/EIN: The SAR forms and the E-",
+          "Incomplete Subject Information; Government Issued Identification: The method",
+          "(3) Identifying the Category and Character of Suspicious Activity",
+          "Missing Category, Type, or Characterization of Suspicious Activity: It is important",
+          "Incorrect Characterization of Suspicious Activity: In order to provide accurate",
+          "Conclusion",
+          "2. Provide staff and preparers with training on recognizing suspicious activity and",
+          "3. Provide preparers with examples of accurate and complete SAR filings with “John"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical guidance; not Serbian law). US federal material is not Serbian law. Relevance: Common narrative defects: missing explanation of why activity is suspicious, placeholder values. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2010-g006-sar-sharing-affiliates.md",
+      "source": {
+        "catalog_id": "fincen-fin-2010-g006-sar-sharing-affiliates",
+        "raw_sha256": "7497b8d7770830873ec6be3f37c800613fec6cf1bf5b27d7c32195830cddacff",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2010-g006-sar-sharing-affiliates",
+        "title": "FIN-2010-G006 Sharing Suspicious Activity Reports by Depository Institutions with Certain U.S. Affiliates",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/shared/fin-2010-g006.pdf",
+        "published_at": "2010-11-23",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:03Z",
+        "jurisdiction": "US (historical guidance; not Serbian law)",
+        "version": "source-sha256:7497b8d7770830873ec6be3f37c800613fec6cf1bf5b27d7c32195830cddacff",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "eca6966c71c26ce0ab1c2f8729a037cbf1c0b3e0483f300330d82df83d20c6b1",
+        "included_sections": [
+          "Overview"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical guidance; not Serbian law). US federal material is not Serbian law. Relevance: Full text of the source that v1 document us-confidentiality only excerpts. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2020-a003-money-mules.md",
+      "source": {
+        "catalog_id": "fincen-fin-2020-a003-money-mules",
+        "raw_sha256": "04a4d829270609de42b65e14cfe95bce6f6380a698f60da066077ec5fbf2cf20",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2020-a003-money-mules",
+        "title": "FIN-2020-A003 Advisory on Imposter Scams and Money Mule Schemes Related to COVID-19",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/advisories/fincen-advisory-fin-2020-a003",
+        "published_at": "2020-07-07",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:03Z",
+        "jurisdiction": "US (historical, COVID-19 context; not Serbian law)",
+        "version": "source-sha256:04a4d829270609de42b65e14cfe95bce6f6380a698f60da066077ec5fbf2cf20",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "f23ab2ed8817602c32564fe2e8e69ed8f7071b9ed6d0df697df2e59a4ce1c29b",
+        "included_sections": [
+          "Overview",
+          "Introduction",
+          "Financial Red Flag Indicators of COVID-19 Imposter Scams and Money Mule Schemes",
+          "Information on Reporting Suspicious Activity"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical, COVID-19 context; not Serbian law). US federal material is not Serbian law. Relevance: Money mule red flags; named in the original corpus plan. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2020-a008-human-trafficking.md",
+      "source": {
+        "catalog_id": "fincen-fin-2020-a008-human-trafficking",
+        "raw_sha256": "d3734a94233ec1198de0c2141dc4b988e23c06e3f42002641926b14e9e3651a4",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2020-a008-human-trafficking",
+        "title": "FIN-2020-A008 Supplemental Advisory on Identifying and Reporting Human Trafficking and Related Activity",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/advisories/fincen-advisory-fin-2020-a008",
+        "published_at": "2020-10-15",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:04Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:d3734a94233ec1198de0c2141dc4b988e23c06e3f42002641926b14e9e3651a4",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "c2f03a91c703f5694d6c5fa667ab96ae2d9dd502fb37ea619ca2ea1e2c74549b",
+        "included_sections": [
+          "Overview",
+          "I. New Typologies of Human Trafficking",
+          "II. Behavioral and Financial Red Flag Indicators of Human Trafficking",
+          "Case Studies",
+          "Guidance to U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Funnel accounts and rapid in/out flows, comparable to fan-in patterns in the IBM synthetic data. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2014-a005.md",
+      "source": {
+        "catalog_id": "fincen-fin-2014-a005",
+        "raw_sha256": "464e3ac1b2d42002b32e9d3a1a19371939ffc6a6fdcf915a204142929282da20",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2014-a005",
+        "title": "FIN-2014-A005 Update on U.S. Currency Restrictions in Mexico: Funnel Accounts and TBML",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/advisory/FIN-2014-A005.pdf",
+        "published_at": null,
+        "unknown_date_reason": "The source gives only a partial publication date: 2014-05.",
+        "retrieved_at": "2026-12-03T11:59:05Z",
+        "jurisdiction": "US (historical; not Serbian law)",
+        "version": "source-sha256:464e3ac1b2d42002b32e9d3a1a19371939ffc6a6fdcf915a204142929282da20",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "bf18510af0cd57c58fa8117c86cf3a7f1be1e5672f5504de066f0b5b92ed2f92",
+        "included_sections": [
+          "Overview",
+          "Background",
+          "Funnel Accounts and Trade-Based Money Laundering",
+          "Funnel Accounts and Trade-Based Money Laundering Red Flags",
+          "APPENDIX I"
+        ],
+        "applicability_notes": "Jurisdiction: US (historical; not Serbian law). US federal material is not Serbian law. Relevance: Funnel account typology: deposits in one region, withdrawals elsewhere. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2022-a002-elder-exploitation.md",
+      "source": {
+        "catalog_id": "fincen-fin-2022-a002-elder-exploitation",
+        "raw_sha256": "23a4c35f1ffe2ea51b60f9fab2f795278e1eaa0d7ea1bcd58d9af0b595e74411",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+        "title": "FIN-2022-A002 Advisory on Elder Financial Exploitation",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/advisories/fincen-advisory-fin-2022-a002",
+        "published_at": "2022-06-15",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:05Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:23a4c35f1ffe2ea51b60f9fab2f795278e1eaa0d7ea1bcd58d9af0b595e74411",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "005cca7d9d26fc11003bf5a80a35091f94a0657fb317b1b99424bf176dda9167",
+        "included_sections": [
+          "Overview",
+          "Introduction",
+          "Trends and Typologies of EFE and Associated Payments",
+          "Behavioral and Financial Red Flags of EFE and Associated Payments",
+          "Reminder of Relevant BSA Obligations and Tools for U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Behavioral and transactional red flags, sudden changes in account activity. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2022-a001-corruption.md",
+      "source": {
+        "catalog_id": "fincen-fin-2022-a001-corruption",
+        "raw_sha256": "3e93619028f029dac2bc650049eac49a2b3550b6890be74ece90f52f9ddbd464",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2022-a001-corruption",
+        "title": "FIN-2022-A001 Advisory on Kleptocracy and Foreign Public Corruption",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/advisories/fincen-advisory-fin-2022-a001",
+        "published_at": "2022-04-14",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:06Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:3e93619028f029dac2bc650049eac49a2b3550b6890be74ece90f52f9ddbd464",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "7143bc4928e5317988f990de69cf913d36985e962c08a7aeecdaaadabd7378f9",
+        "included_sections": [
+          "Overview",
+          "Introduction",
+          "Typologies of Kleptocracy and Foreign Public Corruption",
+          "Financial Red Flag Indicators of Kleptocracy and Foreign Public Corruption",
+          "Reminder of Relevant BSA Obligations and Tools for U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Shell companies, layering through multiple jurisdictions, PEP red flags. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-fin-2025-a003-cmln.md",
+      "source": {
+        "catalog_id": "fincen-fin-2025-a003-cmln",
+        "raw_sha256": "5a2654b103437fdb3cfd83db51d77a3dd5f0f756dc467ba2cf365eff1ba766ee",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-fin-2025-a003-cmln",
+        "title": "FIN-2025-A003 Advisory on Chinese Money Laundering Networks",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/resources/advisories/fincen-advisory-fin-2025-a003",
+        "published_at": null,
+        "unknown_date_reason": "The source gives only a partial publication date: 2025-08.",
+        "retrieved_at": "2026-12-03T11:59:06Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:5a2654b103437fdb3cfd83db51d77a3dd5f0f756dc467ba2cf365eff1ba766ee",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "b254f3c45138bc33900ce60b7e5af61d3eed0337699a0f59aeccb4460aafe9b5",
+        "included_sections": [
+          "Overview",
+          "Overview of Chinese Money Laundering Networks",
+          "Drivers of Chinese and Cartel Money Laundering",
+          "Financial Typologies Associated with CMLNs Laundering Illicit Cartel Proceeds",
+          "Red Flags Related to CMLNs Laundering Cartel Proceeds",
+          "Reminder of Relevant BSA Obligations and Tools for U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Professional laundering networks, mirror transactions, structured cash deposits, money mules. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-bec-advisory-2019.md",
+      "source": {
+        "catalog_id": "fincen-bec-advisory-2019",
+        "raw_sha256": "bae4cd3d10b6bad1444e5299064a0cc3219ab32457a812a03c38b11bf088f838",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-bec-advisory-2019",
+        "title": "Updated Advisory on Email Compromise Fraud Schemes Targeting Vulnerable Business Processes (FIN-2019-A005)",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/advisory/2019-07-16/Updated%20BEC%20Advisory%20FINAL%20508.pdf",
+        "published_at": "2019-07-16",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:06Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:bae4cd3d10b6bad1444e5299064a0cc3219ab32457a812a03c38b11bf088f838",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "1ef80cf04cf841c491a0852f1201ac33b3cce94e94e54d690e5b0db6401f9133",
+        "included_sections": [
+          "Overview",
+          "Updated Operational Definitions for Email Compromise Fraud",
+          "Other Victims of BEC",
+          "General Trends in BEC Schemes and Financial Flows",
+          "Vulnerable Business Processes Compromised",
+          "Opportunities for Information Sharing Related to BEC Fraud",
+          "Information for U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Wire transfer fraud red flags, new beneficiary accounts, urgent payment changes. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "fincen-alert-pig-butchering-2023.md",
+      "source": {
+        "catalog_id": "fincen-alert-pig-butchering-2023",
+        "raw_sha256": "14e83be91bac0bf13fbd59413910b10ecbc42c2a210d0a2915561ccd2cf4252c",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "fincen-alert-pig-butchering-2023",
+        "title": "FinCEN Alert on Prevalent Virtual Currency Investment Fraud Schemes Commonly Known as Pig Butchering",
+        "origin_kind": "official",
+        "source_uri": "https://www.fincen.gov/system/files/shared/FinCEN_Alert_Pig_Butchering_FINAL_508c.pdf",
+        "published_at": "2023-09-08",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T11:59:07Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:14e83be91bac0bf13fbd59413910b10ecbc42c2a210d0a2915561ccd2cf4252c",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "1ef7783403211797f8e8e211e6ea0863f9476a995aa0daf3dbacf7d09c2816cc",
+        "included_sections": [
+          "Overview",
+          "Methodology of a Pig Butchering Scam",
+          "Red Flag Indicators",
+          "Reminder of Relevant BSA Obligations and Tools for U.S. Financial Institutions"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Victim-side behavioral and transactional red flags; outbound transfers to new counterparties. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ecfr-31-cfr-1020-320.md",
+      "source": {
+        "catalog_id": "ecfr-31-cfr-1020-320",
+        "raw_sha256": "d20d7db99479475ca26a4254fa264067bf0770d77168c4f5bdbe10a5202143c1",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ecfr-31-cfr-1020-320",
+        "title": "31 CFR 1020.320 Reports by banks of suspicious transactions",
+        "origin_kind": "official",
+        "source_uri": "https://www.ecfr.gov/current/title-31/section-1020.320",
+        "published_at": null,
+        "unknown_date_reason": "Current eCFR text as of the retrieval date; the regulation has no single publication date.",
+        "retrieved_at": "2026-12-03T11:59:08Z",
+        "jurisdiction": "US regulation, current eCFR text (not Serbian law)",
+        "version": "source-sha256:d20d7db99479475ca26a4254fa264067bf0770d77168c4f5bdbe10a5202143c1",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "db85a1aa4f7b68432f7765c2a1d9cf64a86b5bb4369fa5fdbc2d16251240a1c3",
+        "included_sections": [
+          "(a) General",
+          "(b) Filing procedures",
+          "(c) Exceptions",
+          "(d) Retention of records",
+          "(e) Confidentiality of SARs",
+          "(f) Limitation on liability",
+          "(g) Compliance"
+        ],
+        "applicability_notes": "Jurisdiction: US regulation, current eCFR text (not Serbian law). US federal material is not Serbian law. Relevance: SAR thresholds, 30-day filing deadline, confidentiality, supporting-documentation retention. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ecfr-31-cfr-1020-210.md",
+      "source": {
+        "catalog_id": "ecfr-31-cfr-1020-210",
+        "raw_sha256": "b3144ec32a94ec7410169db43a43083309e8278dcbd649718c1c813a25a05b30",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ecfr-31-cfr-1020-210",
+        "title": "31 CFR 1020.210 Anti-money laundering program requirements for banks",
+        "origin_kind": "official",
+        "source_uri": "https://www.ecfr.gov/current/title-31/section-1020.210",
+        "published_at": null,
+        "unknown_date_reason": "Current eCFR text as of the retrieval date; the regulation has no single publication date.",
+        "retrieved_at": "2026-12-03T11:59:09Z",
+        "jurisdiction": "US regulation, current eCFR text (not Serbian law)",
+        "version": "source-sha256:b3144ec32a94ec7410169db43a43083309e8278dcbd649718c1c813a25a05b30",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "16f427a68e38b2d9fe6e36e92f44489640e0d8d867e019b3c26f1da9fa15a3a0",
+        "included_sections": [
+          "(a) Anti-money laundering program requirements for banks regulated by a Federal functional regulator, including banks, savings associations, and credit unions",
+          "(b) Anti-money laundering program requirements for banks ..."
+        ],
+        "applicability_notes": "Jurisdiction: US regulation, current eCFR text (not Serbian law). US federal material is not Serbian law. Relevance: Program pillars including ongoing customer due diligence and monitoring. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ecfr-31-cfr-1010-230.md",
+      "source": {
+        "catalog_id": "ecfr-31-cfr-1010-230",
+        "raw_sha256": "048dc3e1d2e44ac9bb48462638b9cf04bb1cd0846b7ffe34322371b44df50604",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ecfr-31-cfr-1010-230",
+        "title": "31 CFR 1010.230 Beneficial ownership requirements for legal entity customers",
+        "origin_kind": "official",
+        "source_uri": "https://www.ecfr.gov/current/title-31/section-1010.230",
+        "published_at": null,
+        "unknown_date_reason": "Current eCFR text as of the retrieval date; the regulation has no single publication date.",
+        "retrieved_at": "2026-12-03T11:59:10Z",
+        "jurisdiction": "US regulation, current eCFR text (not Serbian law)",
+        "version": "source-sha256:048dc3e1d2e44ac9bb48462638b9cf04bb1cd0846b7ffe34322371b44df50604",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "f1363a6de4861e666b317ffd9bad578012630deca5b1e547d4cf7138e2d43f69",
+        "included_sections": [
+          "(a) In general",
+          "(b) Identification and verification",
+          "(c) Account",
+          "(d) Beneficial owner",
+          "(e) Legal entity customer",
+          "(f) Covered financial institution",
+          "(g) New account",
+          "(h) Exemptions",
+          "(i) Recordkeeping",
+          "(j) Reliance on another financial institution"
+        ],
+        "applicability_notes": "Jurisdiction: US regulation, current eCFR text (not Serbian law). US federal material is not Serbian law. Relevance: Beneficial owner identification; supports missing-ownership questions. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ecfr-31-cfr-1010-314.md",
+      "source": {
+        "catalog_id": "ecfr-31-cfr-1010-314",
+        "raw_sha256": "e1bad1e50a7fdabb4239c652885c7bb8968094c757adf3b1a5d0b5e068fa64f9",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ecfr-31-cfr-1010-314",
+        "title": "31 CFR 1010.314 Structured transactions",
+        "origin_kind": "official",
+        "source_uri": "https://www.ecfr.gov/current/title-31/section-1010.314",
+        "published_at": null,
+        "unknown_date_reason": "Current eCFR text as of the retrieval date; the regulation has no single publication date.",
+        "retrieved_at": "2026-12-03T11:59:11Z",
+        "jurisdiction": "US regulation, current eCFR text (not Serbian law)",
+        "version": "source-sha256:e1bad1e50a7fdabb4239c652885c7bb8968094c757adf3b1a5d0b5e068fa64f9",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "8c9ab493f5eb9ea9dd28cad9b9bb231842cd82d759dcbbdf9bc6ad7867fa7153",
+        "included_sections": [
+          "Rule text"
+        ],
+        "applicability_notes": "Jurisdiction: US regulation, current eCFR text (not Serbian law). US federal material is not Serbian law. Relevance: Prohibition on structuring; pairs with the SAR FAQ structuring answer. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ecfr-31-cfr-1010-311.md",
+      "source": {
+        "catalog_id": "ecfr-31-cfr-1010-311",
+        "raw_sha256": "2f69a4d5ea8cf9dad6bd0c59d42be75adf8b61802eb80b1722bf1a0360a3ccbb",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ecfr-31-cfr-1010-311",
+        "title": "31 CFR 1010.311 Filing obligations for reports of transactions in currency",
+        "origin_kind": "official",
+        "source_uri": "https://www.ecfr.gov/current/title-31/section-1010.311",
+        "published_at": null,
+        "unknown_date_reason": "Current eCFR text as of the retrieval date; the regulation has no single publication date.",
+        "retrieved_at": "2026-12-03T11:59:13Z",
+        "jurisdiction": "US regulation, current eCFR text (not Serbian law)",
+        "version": "source-sha256:2f69a4d5ea8cf9dad6bd0c59d42be75adf8b61802eb80b1722bf1a0360a3ccbb",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "b8e94e017561aa491abe118c22b4fae62731960ecd379232726140c5a5545dee",
+        "included_sections": [
+          "Rule text"
+        ],
+        "applicability_notes": "Jurisdiction: US regulation, current eCFR text (not Serbian law). US federal material is not Serbian law. Relevance: CTR threshold that structuring tries to avoid. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "local/ibm-aml-data-readme.md",
+      "source": {
+        "catalog_id": "ibm-aml-data-readme",
+        "raw_sha256": "e9aa468628ce39f50c91baf8ba88986821fff04263e405e0b22633c51e541458",
+        "redistribution": "licensed"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ibm-aml-data-readme",
+        "title": "IBM AML-Data repository README",
+        "origin_kind": "dataset_guide",
+        "source_uri": "https://github.com/IBM/AML-Data",
+        "published_at": null,
+        "unknown_date_reason": "The source page does not state a publication date.",
+        "retrieved_at": "2026-12-03T11:59:13Z",
+        "jurisdiction": "Dataset documentation",
+        "version": "source-sha256:e9aa468628ce39f50c91baf8ba88986821fff04263e405e0b22633c51e541458",
+        "reuse_terms": "Repository Apache-2.0 (see ibm-aml-data-license); data itself CDLA-Sharing-1.0. Licensed text: kept only in the Git-ignored documents/local/ folder, never committed or redistributed; each contributor rebuilds it from the original.",
+        "content_sha256": "43645da70164dad6176b2567004340fe75dd470764e87d0c2990e5bfe957b7d5",
+        "included_sections": [
+          "Overview",
+          "Related Work"
+        ],
+        "applicability_notes": "Jurisdiction: Dataset documentation. Relevance: Describes the synthetic dataset the scoring model was trained on. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "local/ibm-aml-paper-2023.md",
+      "source": {
+        "catalog_id": "ibm-aml-paper-2023",
+        "raw_sha256": "b4282f4cfc9ec820fd01f7d694901b1c222c4e7f796adaad0f3052c84f9f185f",
+        "redistribution": "licensed"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ibm-aml-paper-2023",
+        "title": "Realistic Synthetic Financial Transactions for Anti-Money Laundering Models (Altman et al., arXiv:2306.16424)",
+        "origin_kind": "dataset_guide",
+        "source_uri": "https://arxiv.org/abs/2306.16424",
+        "published_at": null,
+        "unknown_date_reason": "The source gives only a partial publication date: 2023-06.",
+        "retrieved_at": "2026-12-03T11:59:14Z",
+        "jurisdiction": "Research paper",
+        "version": "source-sha256:b4282f4cfc9ec820fd01f7d694901b1c222c4e7f796adaad0f3052c84f9f185f",
+        "reuse_terms": "arXiv non-exclusive distribution license (no redistribution grant). Licensed text: kept only in the Git-ignored documents/local/ folder, never committed or redistributed; each contributor rebuilds it from the original.",
+        "content_sha256": "f00cf9de348fe774fd15baed5de95d467731cae2552c98cf724a98e595d7c314",
+        "included_sections": [
+          "Overview",
+          "Abstract",
+          "1 Introduction",
+          "2 Related Work",
+          "3 Synthetic Datasets",
+          "4 Performance Evaluation of Machine Learning Models",
+          "5 Future Work and Research Avenues",
+          "6 Conclusions",
+          "7 Ethics",
+          "Acknowledgments and Disclosure of Funding"
+        ],
+        "applicability_notes": "Jurisdiction: Research paper. Relevance: Defines the laundering patterns in the data (fan-in, fan-out, cycle, scatter-gather, gather-scatter, bipartite, stack). Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "local/nbs-smernice-spn-2025-en.md",
+      "source": {
+        "catalog_id": "nbs-smernice-spn-2025-en",
+        "raw_sha256": "c65793258aef687747aca9db20014a72b162eedab8c38f670636fcaa040bcea9",
+        "redistribution": "licensed"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "nbs-smernice-spn-2025-en",
+        "title": "Guidelines for the Application of the Provisions of the Law on the Prevention of Money Laundering and the Financing of Terrorism for Obligors Supervised by the National Bank of Serbia (2025, English)",
+        "origin_kind": "official",
+        "source_uri": "https://www.nbs.rs/export/sites/NBS_site/documents-eng/propisi/propisi-spn/spn_smernice_2025_eng.pdf",
+        "published_at": "2025-05-09",
+        "unknown_date_reason": null,
+        "retrieved_at": "2026-12-03T12:02:09Z",
+        "jurisdiction": "Serbia (official English translation)",
+        "version": "source-sha256:c65793258aef687747aca9db20014a72b162eedab8c38f670636fcaa040bcea9",
+        "reuse_terms": "Official material of a Serbian state body. Licensed text: kept only in the Git-ignored documents/local/ folder, never committed or redistributed; each contributor rebuilds it from the original.",
+        "content_sha256": "ab37ed82e88e1eacf2476667f5485e17c1958da61080ca29997f9c259228e29c",
+        "included_sections": [
+          "Overview",
+          "GENERAL PART",
+          "Risk assessment",
+          "Identification of types of risk",
+          "Sources of information",
+          "Customer risk",
+          "Geographic risk",
+          "Risk of product/service and transaction",
+          "Risk assessment (2)",
+          "Customer due diligence actions and measures",
+          "General customer due diligence actions and measures shall include the",
+          "Simplified customer due diligence actions and measures shall be",
+          "Correspondent relationship with banks and other similar institutions from foreign countries",
+          "New technological achievements and services",
+          "Official",
+          "Determination and verification of identity without the customer’s physical presence",
+          "Offshore legal person",
+          "2. Internal acts",
+          "3. Internal organisation and/or organisational structure of the obligor",
+          "Reporting to the National Bank of Serbia",
+          "Continuous monitoring and supervision",
+          "Internal control, internal audit and employee integrity",
+          "1. Correspondent relationship with a bank or other similar institution of a foreign state",
+          "2. Non-profit organisations",
+          "3. Electronic money issuers",
+          "Product risk",
+          "Customer risk (2)",
+          "Distribution risk",
+          "Geographic risk (2)",
+          "4. Payment service providers",
+          "Product risk (2)",
+          "Customer risk (3)",
+          "Risk of establishing a business relationship",
+          "Geographic risk (3)",
+          "5. Insurance undertakings and insurance brokerage undertakings",
+          "Customer risk (4)",
+          "Product risk (3)",
+          "Business relationship risk",
+          "Geographic risk (4)",
+          "Customer risk (5)",
+          "Transaction risk",
+          "Customer risk (6)",
+          "8. Virtual currency service providers",
+          "Product risk (4)",
+          "Customer risk (7)",
+          "Geographic risk (5)",
+          "9. Obligor performing exchange operations",
+          "Customer risk (8)",
+          "Geographic risk (6)",
+          "Transaction and service risk",
+          "Customer due diligence actions and measures (2)",
+          "Submitting information, data and documents to the Administration",
+          "Appointing the compliance officer and his deputy",
+          "Mandatory regular professional education, training and development for employees",
+          "Ensuring regular internal control",
+          "Composing the indicator list",
+          "Keeping records, protecting and keeping data in those records"
+        ],
+        "applicability_notes": "Jurisdiction: Serbia (official English translation). Relevance: Same guidance in English; lets the English-only retrieval answer Serbian-jurisdiction questions. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ffiec-sar-overview.md",
+      "source": {
+        "catalog_id": "ffiec-sar-overview",
+        "raw_sha256": "69b0d653035696e1f5531505d70c5aad9044a3d12efc7a65fb9f0fbf9b4a0aec",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ffiec-sar-overview",
+        "title": "FFIEC BSA/AML Examination Manual - Suspicious Activity Reporting: Overview",
+        "origin_kind": "official",
+        "source_uri": "https://bsaaml.ffiec.gov/manual/AssessingComplianceWithBSARegulatoryRequirements/04",
+        "published_at": null,
+        "unknown_date_reason": "The source page does not state a publication date.",
+        "retrieved_at": "2026-12-03T13:24:29Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:69b0d653035696e1f5531505d70c5aad9044a3d12efc7a65fb9f0fbf9b4a0aec",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "957d7d0823b7c7faf15dcda072116ffc1a62448a516916860eba17c84e26c01e",
+        "included_sections": [
+          "Overview",
+          "Safe Harbor for Banks From Civil Liability for Suspicious Activity Reporting",
+          "Systems to Identify, Research, and Report Suspicious Activity",
+          "Identification of Unusual Activity",
+          "Managing Alerts",
+          "Identifying Underlying Crime",
+          "SAR Decision Making",
+          "SAR Completion and Filing",
+          "Timing of a SAR Filing",
+          "SAR Quality",
+          "Notifying Board of Directors of SAR Filings",
+          "Record Retention and Supporting Documentation",
+          "Prohibition of SAR Disclosure",
+          "Sharing SARs with Head Offices, Controlling Companies, and Certain U.S. Affiliates"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Alert management, SAR decision making, documenting decisions; named in the original corpus plan. The site serves a CAPTCHA to scripts, so save it from a browser as data/raw/knowledge-sources/ffiec-sar-overview.html or .pdf. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    },
+    {
+      "path": "ffiec-appendix-f-red-flags.md",
+      "source": {
+        "catalog_id": "ffiec-appendix-f-red-flags",
+        "raw_sha256": "1ed4e81f8e4a7794f64a1fbda0929dc40a2c8c88912c021335dbdbd78b4caa7f",
+        "redistribution": "public_domain"
+      },
+      "review": {
+        "status": "pending",
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "notes": null
+      },
+      "metadata": {
+        "doc_id": "ffiec-appendix-f-red-flags",
+        "title": "FFIEC BSA/AML Examination Manual - Appendix F: Money Laundering and Terrorist Financing Red Flags",
+        "origin_kind": "official",
+        "source_uri": "https://bsaaml.ffiec.gov/manual/Appendices/07",
+        "published_at": null,
+        "unknown_date_reason": "The source page does not state a publication date.",
+        "retrieved_at": "2026-12-03T13:25:38Z",
+        "jurisdiction": "US (not Serbian law)",
+        "version": "source-sha256:1ed4e81f8e4a7794f64a1fbda0929dc40a2c8c88912c021335dbdbd78b4caa7f",
+        "reuse_terms": "US federal government work (public domain). Full text converted from the original and kept in the repository.",
+        "content_sha256": "66ab7ba0a579da793a7296c01f2318debf880d8b6760df0f9f29651da0aed238",
+        "included_sections": [
+          "Overview",
+          "Potentially Suspicious Activity That May Indicate Money Laundering",
+          "Potentially Suspicious Activity That May Indicate Terrorist Financing"
+        ],
+        "applicability_notes": "Jurisdiction: US (not Serbian law). US federal material is not Serbian law. Relevance: Canonical red-flag list (customer, funds transfers, shell companies, lending). The site serves a CAPTCHA to scripts, so save it from a browser as data/raw/knowledge-sources/ffiec-appendix-f-red-flags.html or .pdf. Converted automatically from the original; section boundaries and text need human review against the source."
+      }
+    }
+  ]
+}
