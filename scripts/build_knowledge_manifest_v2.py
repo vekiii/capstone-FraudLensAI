@@ -11,13 +11,13 @@ Inputs:
 - the six reviewed authored documents of fraudlens-aml-knowledge-v1, copied
   byte-for-byte to documents/authored/ with their existing review.
 
-Human edits survive a rebuild: a document whose content_sha256 is unchanged keeps
-its review record, included_sections and applicability_notes. If the converted
-text changes, its review goes back to "pending" and the script says so. The
-manifest status is "reviewed" only when every document is reviewed.
+Edits survive a rebuild: a document whose content_sha256 is unchanged keeps its
+included_sections and applicability_notes. If the converted text changes, sections
+that still exist stay selected and new ones are added.
 
-The script never marks anything as reviewed. A reviewer edits the document's
-"review" block: status "reviewed", reviewed_by, reviewed_at (UTC, ending in Z).
+The team removed the reviewer role (docs/decisions/rag-corpus-v2.md): converted
+documents have reviewed_by and reviewed_at set to null. The six authored documents
+keep the review they received in v1.
 """
 import argparse
 import hashlib
@@ -34,7 +34,6 @@ V1 = ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1'
 V2 = ROOT / 'data/knowledge/fraudlens-aml-knowledge-v2'
 MANIFEST = V2 / 'manifest.json'
 CORPUS_ID = 'fraudlens-aml-knowledge-v2'
-PENDING = dict(status='pending', reviewed_by=None, reviewed_at=None, notes=None)
 KEPT_ON_SAME_HASH = ('included_sections', 'applicability_notes')
 
 
@@ -79,9 +78,7 @@ def applicability(source):
     notes = [f"Jurisdiction: {source['jurisdiction']}."]
     if source['jurisdiction'].startswith('US'):
         notes.append('US federal material is not Serbian law.')
-    notes.append(f"Relevance: {source['relevance']}")
-    notes.append('Converted automatically from the original; section boundaries and text '
-                 'need human review against the source.')
+    notes.append('Converted automatically from the original; not reviewed by a person.')
     return ' '.join(notes)[:2000]
 
 
@@ -106,17 +103,18 @@ def converted_entries(catalog, lock):
             retrieved_at=instant(locked.get('retrieved_at')),
             jurisdiction=source['jurisdiction'][:200],
             version=f"source-sha256:{locked['sha256']}" if locked.get('sha256') else 'source-sha256:unknown',
+            reviewed_by=None, reviewed_at=None,
             reuse_terms=reuse_terms(source), content_sha256=text_sha256(path),
             included_sections=sections(path), applicability_notes=applicability(source))
         entries.append(dict(path=relative,
                             source=dict(catalog_id=source['id'], raw_sha256=locked.get('sha256'),
                                         redistribution=source['redistribution']),
-                            review=dict(PENDING), metadata=metadata))
+                            metadata=metadata))
     return entries
 
 
 def authored_entries():
-    """Copy the reviewed v1 documents and keep their review: same bytes, same review."""
+    """Copy the v1 documents byte-for-byte; their v1 review stays in the metadata."""
     value = json.loads((V1 / 'manifest.json').read_text(encoding='utf-8'))
     entries = []
     for entry in value['documents']:
@@ -127,17 +125,14 @@ def authored_entries():
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists() or target.read_bytes() != source.read_bytes():
             shutil.copyfile(source, target)
-        review = dict(status='reviewed', reviewed_by=metadata.pop('reviewed_by'),
-                      reviewed_at=metadata.pop('reviewed_at'),
-                      notes='Reviewed in fraudlens-aml-knowledge-v1; copied unchanged.')
         entries.append(dict(path=f"authored/{entry['path']}",
                             source=dict(catalog_id=None, raw_sha256=None, redistribution='authored'),
-                            review=review, metadata=metadata))
+                            metadata=metadata))
     return entries
 
 
 def merge_previous(entries):
-    """Keep human edits for documents whose text did not change."""
+    """Keep manual edits for documents whose text did not change."""
     if not MANIFEST.exists():
         return entries
     previous = {e['metadata']['doc_id']: e for e in json.loads(MANIFEST.read_text(encoding='utf-8'))['documents']}
@@ -146,16 +141,10 @@ def merge_previous(entries):
         if old is None or entry['source']['redistribution'] == 'authored':
             continue
         if old['metadata']['content_sha256'] == entry['metadata']['content_sha256']:
-            entry['review'] = old['review']
             for key in KEPT_ON_SAME_HASH:
                 entry['metadata'][key] = old['metadata'][key]
         else:
-            current = set(entry['metadata']['included_sections'])
-            kept = [name for name in old['metadata']['included_sections'] if name in current]
-            if kept:
-                entry['metadata']['included_sections'] = kept
-            if old['review']['status'] == 'reviewed':
-                print(f'REVIEW  {entry["metadata"]["doc_id"]}: text changed, review reset to pending')
+            print(f'CHANGED {entry["metadata"]["doc_id"]}: converted text changed')
     return entries
 
 
@@ -167,8 +156,7 @@ def build():
         if entry['metadata']['retrieved_at'] is None:
             raise ValueError(f"{entry['metadata']['doc_id']}: no retrieval time in catalog.lock.json; "
                              'rerun scripts/fetch_knowledge_sources.py')
-    status = 'reviewed' if all(e['review']['status'] == 'reviewed' for e in entries) else 'draft'
-    value = dict(manifest_version=2, corpus_id=CORPUS_ID, status=status, documents=entries)
+    value = dict(manifest_version=2, corpus_id=CORPUS_ID, documents=entries)
     return json.dumps(value, ensure_ascii=False, indent=2) + '\n'
 
 
@@ -183,9 +171,7 @@ def main():
         return 0 if text == current else 1
     MANIFEST.write_bytes(text.encode('utf-8'))
     value = json.loads(text)
-    pending = sum(e['review']['status'] == 'pending' for e in value['documents'])
-    print(f"{len(value['documents'])} documents, {pending} pending review, status {value['status']} "
-          f'-> {MANIFEST.relative_to(ROOT).as_posix()}')
+    print(f"{len(value['documents'])} documents -> {MANIFEST.relative_to(ROOT).as_posix()}")
     return 0
 
 

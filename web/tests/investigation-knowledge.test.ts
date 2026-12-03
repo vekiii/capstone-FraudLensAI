@@ -93,3 +93,13 @@ it('rejects invalid timestamps, versions, missing nullable metadata and oversize
   Reflect.deleteProperty(missing.hits[0].passage.document, 'published_at');
   expect(() => decodeSearch(missing)).toThrow();
 });
+
+it('accepts corpus v2 documents without a reviewer but still rejects blank or missing reviewer fields', () => {
+  const changed = (patch: object) => ({ ...result, hits: [{ rank: 1, score: 1, passage: { ...passage, document: { ...document, ...patch } } }] });
+  const decoded = decodeSearch(changed({ reviewed_by: null, reviewed_at: null }));
+  expect(decoded.hits[0].passage.document.reviewed_by).toBeNull();
+  expect(() => decodeSearch(changed({ reviewed_by: '' }))).toThrow();
+  const missing = structuredClone(result);
+  Reflect.deleteProperty(missing.hits[0].passage.document, 'reviewed_by');
+  expect(() => decodeSearch(missing)).toThrow();
+});

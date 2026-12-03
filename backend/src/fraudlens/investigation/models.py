@@ -240,7 +240,7 @@ class Document(Contract):
     retrieved_at: Any
     jurisdiction: str
     version: str
-    reviewed_by: str
+    reviewed_by: str | None
     reviewed_at: Any
     reuse_terms: str
     content_sha256: Any

@@ -1,4 +1,8 @@
-"""Manifest v2 and chunker v2: heading-aware passages over the expanded corpus."""
+"""Manifest v2 and chunker v2: heading-aware passages over the expanded corpus.
+
+The team removed the reviewer role (decision 2026-12-03, docs/decisions/rag-corpus-v2.md):
+a v2 document may have no reviewer, and the corpus publishes without review.
+"""
 import hashlib
 import json
 
@@ -8,9 +12,8 @@ from fraudlens.investigation.chunking import CHUNKER_V2, chunk_section
 from fraudlens.investigation.knowledge import KnowledgeStore, stage
 from fraudlens.investigation.models import ROOT, validate
 
-REVIEW = dict(status='reviewed', reviewed_by='SYNTHETIC TEST REVIEWER',
-              reviewed_at='2026-01-03T00:00:00Z', notes=None)
-PENDING = dict(status='pending', reviewed_by=None, reviewed_at=None, notes=None)
+HISTORICAL_REVIEW = dict(reviewed_by='SYNTHETIC TEST REVIEWER', reviewed_at='2026-01-03T00:00:00Z')
+NO_REVIEW = dict(reviewed_by=None, reviewed_at=None)
 PARAGRAPH = ('Funds move through several accounts within a day and leave the bank by wire. '
              'The customer gives no business reason for the activity. ') * 3
 
@@ -27,7 +30,7 @@ def corpus_v2(tmp_path):
     """Write a small manifest v2 corpus; returns a function that (re)builds it."""
     root = tmp_path / 'corpus-v2'
 
-    def build(documents=None, status='draft', review=PENDING, mutate=None):
+    def build(documents=None, review=NO_REVIEW, mutate=None):
         documents = documents or {
             'red-flags': {'Overview': PARAGRAPH + 'Cash deposits stay just below the structuring threshold.',
                           'Indicators': '\n\n'.join(f'### Group {i}\n\n- {PARAGRAPH}' for i in range(4))},
@@ -44,16 +47,15 @@ def corpus_v2(tmp_path):
                 path=f'{relative}.md',
                 source=dict(catalog_id=relative.split('/')[-1], raw_sha256='a' * 64,
                             redistribution='licensed' if licensed else 'public_domain'),
-                review=dict(review),
                 metadata=dict(
                     doc_id=relative.split('/')[-1], title='Test document', origin_kind='official',
                     source_uri='https://example.test/source', published_at='2026-01-01',
                     unknown_date_reason=None, retrieved_at='2026-01-02T00:00:00Z',
-                    jurisdiction='TEST ONLY', version='source-sha256:' + 'a' * 64,
+                    jurisdiction='TEST ONLY', version='source-sha256:' + 'a' * 64, **review,
                     reuse_terms='Synthetic test text', applicability_notes='Test only',
                     content_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest(),
                     included_sections=list(sections))))
-        value = dict(manifest_version=2, corpus_id='test-corpus-v2', status=status, documents=entries)
+        value = dict(manifest_version=2, corpus_id='test-corpus-v2', documents=entries)
         if mutate:
             mutate(value)
         manifest = root / 'manifest.json'
@@ -109,109 +111,130 @@ def test_chunker_is_deterministic_and_rejects_bad_parameters():
 
 # ------------------------------------------------------------------ manifest
 
-def test_draft_manifest_stages_with_heading_context(corpus_v2):
+def test_manifest_stages_with_heading_context(corpus_v2):
     corpus = stage(corpus_v2())
-    assert corpus['status'] == 'draft'
     assert corpus['chunker'] == CHUNKER_V2
     passages = corpus['passages']
     assert {p['document']['doc_id'] for p in passages} == {'red-flags', 'licensed'}
     assert all(p['document']['reviewed_by'] is None for p in passages)
     indicators = [p for p in passages if p['section'] == 'Indicators']
     assert len(indicators) == 4
+    documents = list((corpus_v2().parent / 'documents').glob('**/*.md'))
     for passage in passages:
+        validate('Passage', passage)
         context = corpus['passage_context'][passage['passage_id']]
         assert context['heading_path'][0] == passage['section']
-        source = (corpus_v2().parent / 'documents').glob('**/*.md')
         assert any(path.read_text(encoding='utf-8')[context['start']:context['end']] == passage['text']
-                   for path in source)
+                   for path in documents)
         assert passage['content_sha256'] == hashlib.sha256(passage['text'].encode()).hexdigest()
     assert sorted(corpus['passage_context'][p['passage_id']]['heading_path'][1] for p in indicators) == \
         [f'Group {i}' for i in range(4)]
     assert stage(corpus_v2()) == corpus
 
 
-def test_draft_is_not_published_but_reviewed_v2_publishes_and_is_searchable(corpus_v2, tmp_path):
+def test_v2_publishes_without_reviewer_and_is_searchable(corpus_v2, tmp_path):
     store = KnowledgeStore(tmp_path / 'inv.sqlite')
-    with pytest.raises(ValueError):
-        store.publish(corpus_v2())
-    manifest = corpus_v2(status='reviewed', review=REVIEW)
+    manifest = corpus_v2()
     version = store.publish(manifest)
+    assert store.latest('corpus') == version
     passages = store.passages(version)
     assert passages == stage(manifest)['passages']
-    for passage in passages:
-        validate('Passage', passage)
     from fraudlens.investigation.retrieval import search
-    config = json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json').read_text())
+    config = json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v2/retrieval.json').read_text())
     result = search(store, 'structuring threshold', version, store.save_configuration(config))
     assert result['status'] == 'matched' and result['hits']
+    assert result['hits'][0]['passage']['document']['reviewed_by'] is None
+
+
+def test_historical_review_is_kept_and_changes_identity(corpus_v2):
+    unreviewed = stage(corpus_v2())
+    reviewed = stage(corpus_v2(review=HISTORICAL_REVIEW))
+    assert reviewed['passages'][0]['document']['reviewed_by'] == 'SYNTHETIC TEST REVIEWER'
+    assert unreviewed['corpus_version'] != reviewed['corpus_version']
+    assert {p['text'] for p in unreviewed['passages']} == {p['text'] for p in reviewed['passages']}
 
 
 @pytest.mark.parametrize('kind', [
-    'reviewed_status_with_pending_document', 'pending_with_reviewer', 'reviewed_without_reviewer',
-    'review_before_retrieval', 'licensed_outside_local', 'public_inside_local', 'hash',
-    'missing_section', 'empty_sections', 'reviewer_in_metadata', 'unknown_key', 'traversal',
-    'duplicate_doc', 'missing_file', 'version_one_shape'])
+    'reviewer_without_date', 'date_without_reviewer', 'blank_reviewer', 'review_before_retrieval',
+    'licensed_outside_local', 'public_inside_local', 'hash', 'missing_section', 'empty_sections',
+    'review_block', 'status_key', 'unknown_key', 'traversal', 'duplicate_doc', 'missing_file',
+    'version_one_shape', 'missing_reviewer_key'])
 def test_invalid_v2_manifest(corpus_v2, kind):
     def mutate(value):
         first, second = value['documents']
-        if kind == 'reviewed_status_with_pending_document':
-            value['status'] = 'reviewed'
-        elif kind == 'pending_with_reviewer':
-            first['review']['reviewed_by'] = 'Someone'
-        elif kind == 'reviewed_without_reviewer':
-            first['review'] = dict(REVIEW, reviewed_by=' ')
+        meta = first['metadata']
+        if kind == 'reviewer_without_date':
+            meta['reviewed_by'] = 'Someone'
+        elif kind == 'date_without_reviewer':
+            meta['reviewed_at'] = '2026-01-03T00:00:00Z'
+        elif kind == 'blank_reviewer':
+            meta.update(HISTORICAL_REVIEW, reviewed_by=' ')
         elif kind == 'review_before_retrieval':
-            first['review'] = dict(REVIEW, reviewed_at='2025-12-31T00:00:00Z')
+            meta.update(HISTORICAL_REVIEW, reviewed_at='2025-12-31T00:00:00Z')
         elif kind == 'licensed_outside_local':
             first['source']['redistribution'] = 'licensed'
         elif kind == 'public_inside_local':
             second['source']['redistribution'] = 'public_domain'
         elif kind == 'hash':
-            first['metadata']['content_sha256'] = '0' * 64
+            meta['content_sha256'] = '0' * 64
         elif kind == 'missing_section':
-            first['metadata']['included_sections'].append('Not there')
+            meta['included_sections'].append('Not there')
         elif kind == 'empty_sections':
-            first['metadata']['included_sections'] = []
-        elif kind == 'reviewer_in_metadata':
-            first['metadata']['reviewed_by'] = 'Someone'
+            meta['included_sections'] = []
+        elif kind == 'review_block':
+            first['review'] = dict(status='pending')
+        elif kind == 'status_key':
+            value['status'] = 'draft'
         elif kind == 'unknown_key':
             first['extra'] = True
         elif kind == 'traversal':
             first['path'] = '../manifest.json'
         elif kind == 'duplicate_doc':
-            second['metadata']['doc_id'] = first['metadata']['doc_id']
+            second['metadata']['doc_id'] = meta['doc_id']
         elif kind == 'missing_file':
             second['path'] = 'local/not-converted.md'
         elif kind == 'version_one_shape':
             value['manifest_version'] = 1
+        elif kind == 'missing_reviewer_key':
+            del meta['reviewed_by']
     with pytest.raises(ValueError):
         stage(corpus_v2(mutate=mutate))
 
 
-def test_passage_identity_changes_with_chunker_and_review(corpus_v2):
-    draft = stage(corpus_v2())
-    reviewed = stage(corpus_v2(status='reviewed', review=REVIEW))
-    assert draft['corpus_version'] != reviewed['corpus_version']
-    assert {p['text'] for p in draft['passages']} == {p['text'] for p in reviewed['passages']}
+@pytest.mark.parametrize('field', ['reviewed_by', 'reviewed_at'])
+def test_version_one_still_requires_a_reviewer(knowledge_factory, field):
+    manifest = knowledge_factory()
+    value = json.loads(manifest.read_text())
+    value['documents'][0]['metadata'][field] = None
+    manifest.write_text(json.dumps(value))
+    with pytest.raises(ValueError):
+        stage(manifest)
 
 
 def test_version_one_manifest_is_unchanged(knowledge_factory):
     corpus = stage(knowledge_factory())
-    assert 'status' not in corpus and corpus['chunker']['version'] == 1
+    assert 'passage_context' not in corpus and corpus['chunker']['version'] == 1
+    v1 = stage(ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/manifest.json')
+    assert v1['corpus_version'] == 'corpus_2fa1aa3379fadf2749300897ef79b9239c2ced2da311b370a8974d709b0bfaf3'
 
 
 V2_MANIFEST = ROOT / 'data/knowledge/fraudlens-aml-knowledge-v2/manifest.json'
 
 
-@pytest.mark.skipif(not V2_MANIFEST.exists(), reason='corpus v2 manifest not built')
-def test_repository_v2_manifest_stages():
+def repository_v2_or_skip():
     value = json.loads(V2_MANIFEST.read_text(encoding='utf-8'))
     missing = [e['path'] for e in value['documents']
                if not (V2_MANIFEST.parent / 'documents' / e['path']).exists()]
     if missing:
         pytest.skip(f'licensed documents not converted locally: {missing}')
-    corpus = stage(V2_MANIFEST)
-    assert corpus['status'] in ('draft', 'reviewed')
+    return V2_MANIFEST
+
+
+def test_repository_v2_manifest_stages():
+    corpus = stage(repository_v2_or_skip())
     assert len(corpus['passages']) > 200
     assert len({p['passage_id'] for p in corpus['passages']}) == len(corpus['passages'])
     assert all(len(p['text']) <= CHUNKER_V2['maximum_characters'] for p in corpus['passages'])
+    authored = {p['document']['doc_id']: p['document']['reviewed_by'] for p in corpus['passages']
+                if p['document']['doc_id'].startswith(('sim-', 'us-', 'ibm-guide'))}
+    assert len(authored) == 6 and set(authored.values()) == {'Milan Gavrić'}

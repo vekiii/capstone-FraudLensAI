@@ -130,15 +130,11 @@ def main(argv=None):
             return 0
         if args.stage_only:
             corpus = stage(args.manifest)
-            print(f"Validated {corpus.get('status', 'reviewed')} corpus:", corpus['corpus_version'],
-                  len(corpus['passages']))
+            print('Validated corpus:', corpus['corpus_version'], len(corpus['passages']))
         else:
             config_path = Path(args.retrieval) if args.retrieval else Path(args.manifest).parent / 'retrieval.json'
             config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else None
-            # Reject unreviewed/invalid sources before opening a store.
-            if stage(args.manifest).get('status', 'reviewed') != 'reviewed':
-                print('Draft corpus: every document needs a completed review before publication.')
-                return 2
+            stage(args.manifest)  # Reject invalid sources before opening a store.
             store = KnowledgeStore(args.store)
             version = store.publish(args.manifest)
             if config is not None:

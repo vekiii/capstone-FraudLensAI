@@ -45,7 +45,7 @@ Invoke-RestMethod 'http://127.0.0.1:8000/api/health'
 Invoke-RestMethod 'http://127.0.0.1:5173/api/health'
 ```
 
-Use the [fixture investigation setup](evidence/tasks/feature-003-web-integration.md#run-the-local-demo) to prepare the local knowledge store and test-provider worker. Open **Cases** to inspect an investigation. Open **Simulation** to run the bundled synthetic scenario. The fixture provider returns scripted responses.
+Prepare the local knowledge store with corpus v2 as described in [its README](data/knowledge/fraudlens-aml-knowledge-v2/README.md#prepare-the-apps-knowledge-store), then follow the [fixture investigation setup](evidence/tasks/feature-003-web-integration.md#run-the-local-demo) for the test-provider worker. Open **Cases** to inspect an investigation. Open **Simulation** to run the bundled synthetic scenario. The fixture provider returns scripted responses.
 
 ## Run the scored and live demo
 

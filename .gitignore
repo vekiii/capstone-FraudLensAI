@@ -49,3 +49,6 @@ third_party/TabGT/
 
 # Licensed knowledge-source conversions stay local (see data/knowledge/sources/README.md)
 /data/knowledge/fraudlens-aml-knowledge-v2/documents/local/
+
+# Licensed reference papers (arXiv); download them locally, see docs/references/README.md
+/docs/references/*.pdf

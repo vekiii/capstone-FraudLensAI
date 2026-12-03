@@ -1,3 +1,20 @@
+## Aplikacija koristi korpus v2 — 3. decembar 2026.
+
+Tim je ukinuo ulogu recenzenta ([odluka](docs/decisions/rag-corpus-v2.md)). Polja
+`reviewed_by` i `reviewed_at` u ugovoru `Document` sada mogu biti `null`, a v1 i
+dalje traži recenzenta i ima isti identitet. Manifest v2 nema pregled ni status.
+Novi lokalni store je pripremljen sa v2 (`corpus_c6318733…`) i API ga služi.
+Testovi: znanje 45, integracija nad v2 2, web 301, a backend 1.448 prošlo; preostali
+padovi su artefaktni i bridge padovi koji postoje i na `HEAD`-u.
+[Dokaz](evidence/tasks/rag-corpus-v2-2026-12-03.md#amendment-reviewer-role-removed-app-switched-to-v2--2026-12-03).
+
+Oba arXiv PDF-a iz `docs/references/` su izbačena iz gita i ignorisana; [README](docs/references/README.md) daje linkove za preuzimanje. U istoriji gita i na GitHub-u ostaju dok se istorija ne prepiše.
+
+Otvoreno: jedna v2 pretraga šalje modelu oko 8,7 KB (sa v1 oko 0,6 KB), pa će živi
+izveštaji na dataset slučajevima verovatno probiti limit od 48.000 B. Opcioni
+semantički put (v6–v8) ne radi nad v2. Sledeći korak je odluka o budžetu
+(manji pasusi, manje pogodaka ili veći limit uz novi model), pa embedding indeks.
+
 ## RAG korpus v2 — 3. decembar 2026.
 
 Na grani `feature/rag-corpus-v2` (od `main` `bee6ff9`, ništa nije commitovano)

@@ -60,7 +60,9 @@ def stage(manifest_path):
         if relative.is_absolute() or '..' in relative.parts or not source.is_relative_to(document_root) or _forbidden(source):
             raise ValueError('Source outside document root')
         meta = validate('Document', entry['metadata'])
-        if not meta['reviewed_by'].strip() or meta['doc_id'] in seen:
+        # v1 keeps its original rule: every document names a reviewer and review date.
+        if (not isinstance(meta['reviewed_by'], str) or not meta['reviewed_by'].strip()
+                or not isinstance(meta['reviewed_at'], str) or meta['doc_id'] in seen):
             raise ValueError('Missing reviewer or duplicate document')
         seen.add(meta['doc_id'])
         if meta['published_at'] is None and not meta['unknown_date_reason']:
@@ -106,17 +108,15 @@ def stage(manifest_path):
 
 # ----------------------------------------------------------------- manifest v2
 #
-# A v2 entry keeps the reviewed Document fields in "metadata" and moves the review
-# into its own block, so a converted but not yet reviewed document can be listed
-# honestly ("pending", no reviewer). A draft corpus stages for offline chunking,
-# embedding and evaluation; only a corpus whose every document is reviewed can be
-# published to the runtime store. Licensed text must live under documents/local/,
+# Each entry carries the runtime Document in "metadata" plus source provenance.
+# The team removed the reviewer role (docs/decisions/rag-corpus-v2.md): reviewed_by
+# and reviewed_at are null for new documents and keep their historical values for
+# documents reviewed under v1. Licensed text must live under documents/local/,
 # which Git ignores.
 
-V2_KEYS = {'manifest_version', 'corpus_id', 'status', 'documents'}
-V2_ENTRY_KEYS = {'path', 'source', 'review', 'metadata'}
+V2_KEYS = {'manifest_version', 'corpus_id', 'documents'}
+V2_ENTRY_KEYS = {'path', 'source', 'metadata'}
 V2_SOURCE_KEYS = {'catalog_id', 'raw_sha256', 'redistribution'}
-V2_REVIEW_KEYS = {'status', 'reviewed_by', 'reviewed_at', 'notes'}
 REDISTRIBUTION = ('authored', 'public_domain', 'licensed')
 
 
@@ -142,62 +142,52 @@ def _sections(text):
 def _v2_entry(entry, document_root):
     if not isinstance(entry, dict) or set(entry) != V2_ENTRY_KEYS or not isinstance(entry['path'], str):
         raise ValueError('Invalid source entry')
-    source_info, review, metadata = entry['source'], entry['review'], entry['metadata']
+    source_info = entry['source']
     if (not isinstance(source_info, dict) or set(source_info) != V2_SOURCE_KEYS
             or source_info['redistribution'] not in REDISTRIBUTION
             or not (source_info['catalog_id'] is None or isinstance(source_info['catalog_id'], str))
             or not (source_info['raw_sha256'] is None
                     or re.fullmatch(r'[0-9a-f]{64}', str(source_info['raw_sha256'])))):
         raise ValueError('Invalid source provenance')
-    if not isinstance(review, dict) or set(review) != V2_REVIEW_KEYS or review['status'] not in ('pending', 'reviewed'):
-        raise ValueError('Invalid review record')
-    if not isinstance(metadata, dict) or {'reviewed_by', 'reviewed_at'} & set(metadata):
-        raise ValueError('Review fields belong in the review record')
     relative = Path(entry['path'])
     source = (document_root / relative).resolve()
     if relative.is_absolute() or '..' in relative.parts or not source.is_relative_to(document_root) or _forbidden(source):
         raise ValueError('Source outside document root')
     if (source_info['redistribution'] == 'licensed') != (relative.parts[0] == 'local'):
         raise ValueError('Licensed text must be under documents/local/ and only licensed text may be there')
-    reviewed = review['status'] == 'reviewed'
-    meta = dict(metadata, reviewed_by=review['reviewed_by'], reviewed_at=review['reviewed_at'])
-    if reviewed:
-        validate('Document', meta)
-        if not meta['reviewed_by'].strip():
+    meta = validate('Document', entry['metadata'])
+    reviewer, reviewed_at = meta['reviewed_by'], meta['reviewed_at']
+    if (reviewer is None) != (reviewed_at is None):
+        raise ValueError('Reviewer and review date go together')
+    if reviewer is not None:
+        if not reviewer.strip():
             raise ValueError('Missing reviewer')
-        if _instant(meta['reviewed_at']) < _instant(meta['retrieved_at']):
+        if _instant(reviewed_at) < _instant(meta['retrieved_at']):
             raise ValueError('Review predates source retrieval')
-    else:
-        if review['reviewed_by'] is not None or review['reviewed_at'] is not None:
-            raise ValueError('Pending review cannot name a reviewer')
-        # Same contract as a reviewed document except the review fields.
-        validate('Document', dict(meta, reviewed_by='pending', reviewed_at=meta['retrieved_at']))
     if meta['published_at'] is None and not meta['unknown_date_reason']:
         raise ValueError('Unknown date requires reason')
     if not source.is_file():
         raise ValueError(f'Missing document {relative.as_posix()}; licensed documents are rebuilt '
                          'locally with scripts/convert_knowledge_sources.py')
-    return meta, reviewed, normalized(source.read_bytes())
+    return meta, normalized(source.read_bytes())
 
 
 def _stage_v2(path, value, chunker=CHUNKER_V2):
     if (set(value) != V2_KEYS or not isinstance(value['corpus_id'], str)
             or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,119}', value['corpus_id'])
-            or value['status'] not in ('draft', 'reviewed')
             or not isinstance(value['documents'], list) or not value['documents']):
         raise ValueError('Invalid manifest')
     document_root = (path.parent / 'documents').resolve()
     if not document_root.is_relative_to(path.parent) or _forbidden(document_root):
         raise ValueError('Forbidden document root')
-    documents, fragments, seen, all_reviewed = [], [], set(), True
+    documents, fragments, seen = [], [], set()
     for entry in value['documents']:
-        meta, reviewed, text = _v2_entry(entry, document_root)
-        all_reviewed &= reviewed
+        meta, text = _v2_entry(entry, document_root)
         if meta['doc_id'] in seen:
             raise ValueError('Duplicate document')
         seen.add(meta['doc_id'])
         if hashlib.sha256(text.encode('utf-8')).hexdigest() != meta['content_sha256']:
-            raise ValueError('Reviewed source hash changed')
+            raise ValueError('Source hash changed')
         sections = _sections(text)
         included = meta['included_sections']
         if not included or len(set(included)) != len(included):
@@ -207,37 +197,29 @@ def _stage_v2(path, value, chunker=CHUNKER_V2):
                 raise ValueError('Missing source section')
             offset, body = sections[section]
             for ordinal, chunk in enumerate(chunk_section(body, chunker)):
+                heading_path = [section] + ([chunk['subsection']] if chunk['subsection'] else [])
                 fragments.append(dict(document=meta, section=section, ordinal=ordinal, text=chunk['text'],
-                                      context=dict(heading_path=[section] + ([chunk['subsection']]
-                                                                             if chunk['subsection'] else []),
-                                                   start=offset + chunk['start'], end=offset + chunk['end'])))
+                                      context=dict(heading_path=heading_path, start=offset + chunk['start'],
+                                                   end=offset + chunk['end'])))
                 if len(fragments) > chunker['maximum_passages']:
                     raise ValueError('Corpus passage limit exceeded')
         documents.append(meta)
-    if value['status'] == 'reviewed' and not all_reviewed:
-        raise ValueError('Complete reviewed corpus required')
-    status = 'reviewed' if value['status'] == 'reviewed' else 'draft'
     documents.sort(key=lambda d: d['doc_id'])
-    corpus = 'corpus_' + digest({'manifest_version': 2, 'corpus_id': value['corpus_id'], 'status': status,
+    corpus = 'corpus_' + digest({'manifest_version': 2, 'corpus_id': value['corpus_id'],
                                  'documents': documents, 'chunker': chunker})
     passages, context = [], {}
     for fragment in fragments:
         location = fragment.pop('context')
         content_sha = hashlib.sha256(fragment['text'].encode()).hexdigest()
-        passage = dict(passage_id=digest({'corpus': corpus, **fragment}), corpus_version=corpus,
-                       **fragment, content_sha256=content_sha)
-        document = passage['document']
-        checked = passage if document['reviewed_by'] is not None else dict(
-            passage, document=dict(document, reviewed_by='pending', reviewed_at=document['retrieved_at']))
-        validate('Passage', checked)
+        passage = validate('Passage', dict(passage_id=digest({'corpus': corpus, **fragment}),
+                                           corpus_version=corpus, **fragment, content_sha256=content_sha))
         if passage['passage_id'] in context:
             raise ValueError('Duplicate passage identity')
         context[passage['passage_id']] = location
         passages.append(passage)
     passages.sort(key=lambda p: p['passage_id'])
-    return dict(corpus_version=corpus, status=status, documents=documents, passages=passages,
+    return dict(corpus_version=corpus, documents=documents, passages=passages,
                 passage_context=dict(sorted(context.items())), chunker=chunker)
-
 
 class KnowledgeStore:
     def __init__(self, path, initialize=True):
@@ -258,8 +240,6 @@ class KnowledgeStore:
 
     def publish(self, manifest_path):
         corpus = stage(manifest_path)
-        if corpus.get('status', 'reviewed') != 'reviewed':  # v1 stage() already requires review
-            raise ValueError('Complete reviewed corpus required')
         version = corpus['corpus_version']
         with self.repository.transaction() as db:
             existing = db.execute('SELECT content FROM corpus_versions WHERE corpus_version=?', (version,)).fetchone()

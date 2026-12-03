@@ -15,3 +15,6 @@ verbatim. Nothing was redacted. Execution and results:
 
 4. FFIEC conversion and manifest v2:
    > Skinuo sam FFIEC kao html i smestio ih u folder, pokreni konverziju za njih. Kada to zavrsis, obavezno napravi manifest v2 koji ce raditi ispravno nad novim korpusom.
+
+5. Reviewer removal and switch to v2 (amendment, same day):
+   > Izbacili smo recezente iz projekta. Stavi da aplikacija koristi v2 sada.

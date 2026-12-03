@@ -1,4 +1,11 @@
 # Runtime knowledge boundary (feature 003)
+Current update (2026-12-03): the app uses
+[fraudlens-aml-knowledge-v2](fraudlens-aml-knowledge-v2/README.md), prepared with
+its own manifest. The team removed the reviewer role, so v2 documents need no named
+reviewer ([decision](../../docs/decisions/rag-corpus-v2.md)). The rest of this file
+describes v1, which stays unchanged and reviewed for the frozen evaluations; its
+source, privacy and provider rules still apply.
+
 Current update (2026-11-15): Milan Gavrić approved all six source texts
 and documented reuse/applicability without changes. Manifest status is reviewed;
 all reviewer/date fields and source hashes pass production stage validation.

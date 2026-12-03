@@ -65,8 +65,9 @@ deterministic: the same input gives byte-identical files.
 ## From Markdown to corpus
 
 `build_knowledge_manifest_v2.py` lists every converted document in
-`fraudlens-aml-knowledge-v2/manifest.json` with review status `pending`. Converted
-files are drafts: a person checks the sections against the source, removes any
-that should not be searchable from `included_sections`, and records the review. See
-[the v2 corpus README](../fraudlens-aml-knowledge-v2/README.md). US sources are not
-Serbian law, and historical guidance must stay labelled as historical.
+`fraudlens-aml-knowledge-v2/manifest.json`, the corpus the app uses. There is no
+review step ([decision](../../../docs/decisions/rag-corpus-v2.md)): fix conversion
+errors in the converter, and remove sections that should not be searchable from
+`included_sections`. See [the v2 corpus README](../fraudlens-aml-knowledge-v2/README.md).
+US sources are not Serbian law, and historical guidance must stay labelled as
+historical.

@@ -708,12 +708,27 @@
           "maxLength": 120
         },
         "reviewed_by": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
+          "description": "Historical reviewer; null since the team removed the reviewer role (docs/decisions/rag-corpus-v2.md). Set together with reviewed_at.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "reviewed_at": {
-          "$ref": "#/$defs/Instant"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instant"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "reuse_terms": {
           "type": "string",
