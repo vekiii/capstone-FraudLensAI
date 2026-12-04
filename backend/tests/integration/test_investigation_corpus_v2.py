@@ -33,6 +33,8 @@ def v2_runtime(tmp_path, monkeypatch, concept_embedder):
     corpus = store.publish(V2 / 'manifest.json')
     config = json.loads((V2 / 'retrieval.json').read_text(encoding='utf-8'))
     config['dense'] = dict(config['dense'], library='test-concepts', dimensions=DIMENSIONS)
+    # Thresholds are model-specific; the test embedder's similarities are lower than Qwen3's.
+    config['adequacy'] = dict(config['adequacy'], dense_minimum=0.2)
     embeddings.build_index(store, corpus, config['dense'])
     store.save_configuration(config)
     monkeypatch.setenv('INVESTIGATION_ENABLED', 'true')

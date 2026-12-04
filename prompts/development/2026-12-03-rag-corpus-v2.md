@@ -30,3 +30,6 @@ verbatim. Nothing was redacted. Execution and results:
    > Za drugi LLM provajder koristio bih free Google modele. Alternativni IBM Granite English R2 definitivno stavi kao model koji cemo pokusati za poredjenje kada budes smatrao da za taj korak dodje vreme.
    > Da li hoces da kazes da ce pokretanje sistema na CPU svaki put da traje oko 23 minuta?
    > Dodaj slobodno embeddings, odonosno sentence-transformer i torch za CPU. Na zalost, radim na lap topu, pa nemam GPU.
+
+9. Held-out run (2026-12-04):
+   > Uzmi Qwen3 sa pragom 0,55 i pokreni held-out. Ne smemo dozvoliti promasaje kada pretraga nije nasla nista. Slobodno povecaj negativne upite kako bi smo uniformisali evaluaciju.

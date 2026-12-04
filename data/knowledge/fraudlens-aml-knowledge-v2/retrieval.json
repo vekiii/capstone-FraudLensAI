@@ -1,7 +1,7 @@
 {
   "configuration_version": 3,
   "algorithm": "hybrid",
-  "status": "heuristic_unvalidated",
+  "status": "development_selected",
   "corpus": "fraudlens-aml-knowledge-v2",
   "maximum_results": 5,
   "lexical": {
@@ -29,9 +29,9 @@
     "k": 60
   },
   "adequacy": {
-    "lexical_minimum": 5.0,
-    "dense_minimum": 0.6,
+    "lexical_minimum": null,
+    "dense_minimum": 0.5,
     "dense_requires_known_term": true
   },
-  "notes": "Hybrid BM25 + Qwen3-Embedding-0.6B (Apache-2.0, pinned revision) fused by reciprocal rank. Adequacy thresholds were set on 30 probe queries written during implementation (22 AML, 8 unrelated), not on an evaluation set; tune them on the v2 evaluation set. See docs/decisions/rag-hybrid-retrieval.md."
+  "notes": "Hybrid BM25 + Qwen3-Embedding-0.6B (Apache-2.0, pinned revision) fused by reciprocal rank, K=5. Adequacy: cosine similarity >= 0.50 with at least one query word known to the corpus; BM25 alone never suffices. Rule: no answerable query may get no_match. 0.50 is the highest threshold with zero false no_match on the development split of evals/retrieval-v3 (lowest answerable top similarity 0.545). 0.55 was first tried and missed one held-out query. See docs/decisions/rag-hybrid-retrieval.md."
 }

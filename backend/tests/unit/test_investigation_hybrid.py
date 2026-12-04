@@ -210,3 +210,13 @@ def test_prepare_knowledge_builds_the_index_for_a_hybrid_configuration(hybrid_st
     prepared = KnowledgeStore(fresh)
     retrieval = prepared.latest('retrieval')
     assert search(prepared, 'structuring threshold', prepared.latest('corpus'), retrieval)['status'] == 'matched'
+
+
+def test_null_lexical_minimum_makes_the_dense_threshold_the_only_gate(hybrid_store):
+    """Adequacy from similarity alone: a strong BM25 match below the dense threshold is not returned."""
+    store, corpus, retrieval, _ = hybrid_store
+    config = store.configuration(retrieval)
+    dense_only = store.save_configuration(dict(config, adequacy=dict(config['adequacy'], lexical_minimum=None,
+                                                                     dense_minimum=0.99)))
+    assert search(store, 'FIN-2023-PIGBUTCHERING', corpus, retrieval)['status'] == 'matched'
+    assert search(store, 'FIN-2023-PIGBUTCHERING', corpus, dense_only)['status'] == 'no_match'

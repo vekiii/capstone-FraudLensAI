@@ -103,7 +103,7 @@ def sweep(rows, relevant_by_id, answerable_ids, negative_ids, guard_options=(Tru
             for dense in DENSE_GRID:
                 if lexical is None and dense is None:
                     continue
-                setting = dict(lexical_minimum=1e9 if lexical is None else lexical,
+                setting = dict(lexical_minimum=lexical,
                                dense_minimum=2.0 if dense is None else dense, dense_requires_known_term=guard)
                 hit = matched = rejected = 0
                 for qid, (ranked, known) in rows.items():
@@ -226,9 +226,10 @@ def main(argv=None):
     parser.add_argument('--config', action='append', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--build-missing-indexes', action='store_true')
+    parser.add_argument('--set', default=str(SET), help='evaluation set folder (default: evals/retrieval-v2)')
     args = parser.parse_args(argv)
     started = time.monotonic()
-    result = run(args.store, args.config, args.build_missing_indexes)
+    result = run(args.store, args.config, args.build_missing_indexes, root=Path(args.set))
     result['total_seconds'] = round(time.monotonic() - started, 1)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(result, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')

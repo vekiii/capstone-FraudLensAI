@@ -47,14 +47,25 @@ grows that large.
 
 ## Adequacy thresholds
 
-A passage is returned if its BM25 score is at least 5.0, or its cosine similarity is
-at least 0.60 and a query word occurs in the corpus. Without that second condition,
-short nonsense queries ("qwerty asdf zxcv", similarity 0.65) matched through the
-instruction prompt alone, while some relevant paraphrases score 0.58–0.60. On 30
-probe queries written during implementation, 21 of 22 AML queries matched with a
-plausible first passage and all 8 unrelated queries returned `no_match`. The Serbian
-query did not match. These are heuristics, not an evaluation. They must be tuned on
-the v2 evaluation set.
+Updated 2026-12-04 after the evaluation ([v2 results](../../evidence/tasks/rag-retrieval-eval-v2-2026-12-04.md),
+[held-out](../../evidence/tasks/rag-retrieval-heldout-v3-2026-12-04.md)).
+
+Rule set by the team: an answerable query must never get `no_match`. A passage is
+returned if its cosine similarity is at least **0.50** and a query word occurs in the
+corpus; BM25 alone never makes a passage adequate (`lexical_minimum: null`). On the
+development split, 0.50 is the highest threshold with no false `no_match`; the lowest
+top similarity of an answerable query there is 0.545. The first threshold tried,
+0.55, missed one held-out paraphrase (similarity 0.514).
+
+On `evals/retrieval-v3` (87 answerable, 48 negative queries), every answerable query
+got results, and 36 of 48 negatives returned `no_match`: all 24 off-topic queries
+and 12 of 24 AML-adjacent ones. The remaining false matches are mostly reporting
+rules of other countries (UK, Germany, Singapore, Croatia, Australia), which return US
+SAR guidance. The report model must still judge whether returned passages apply.
+
+The original thresholds (BM25 ≥ 5.0, or similarity ≥ 0.60 with a known query word)
+came from probe queries. On the development split they lost three answerable queries
+and rejected 4 of 6 negatives.
 
 ## Provider input budget
 

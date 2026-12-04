@@ -91,9 +91,10 @@ version.
 1. BM25 (`english_coverage_v5`) and cosine similarity over the passage embeddings
    each give 50 candidates.
 2. Reciprocal-rank fusion (k = 60) orders them; the top 5 are returned.
-3. A passage is returned only if its BM25 score is at least 5.0, or its similarity
-   is at least 0.60 and some query word occurs in the corpus. Otherwise the search
-   is `no_match`.
+3. A passage is returned only if its similarity is at least 0.50 and some query word
+   occurs in the corpus; otherwise the search is `no_match`. The threshold is the
+   highest one with no answerable query getting `no_match` on the development split
+   of `evals/retrieval-v3`.
 
 The embedded text of a passage is its document title, heading path and text. Queries
 get the instruction prompt from `retrieval.json`. Vectors live in the store's
@@ -102,9 +103,9 @@ settings. Exact search over 868 vectors needs no vector database.
 
 ## Known limits
 
-- The thresholds were set on 30 probe queries, not on an evaluation set. A v2
-  evaluation set with expected documents and sections is the next step, to measure
-  Recall@5 and MRR for BM25, dense and hybrid and to compare models.
+- Measured on `evals/retrieval-v3` (AI-authored): end-to-end Hit@5 0.83, no false
+  `no_match`, 36 of 48 negatives rejected. Paraphrased questions are the weakest
+  category.
 - The optional semantic search (v6–v8, off by default) sends all passages to the
   model and accepts at most 20, so it fails on v2. Hybrid search replaces it.
 - Serbian sources and the scanned APML PDFs are not converted yet. The model is

@@ -5,7 +5,7 @@
    similarity with every passage vector of the prepared index (``dense.candidates``).
 3. Fusion: each candidate scores sum(1 / (k + rank)) over the lists it appears in.
 4. Adequacy: a candidate is returned only if its BM25 score reaches
-   ``adequacy.lexical_minimum``, or its cosine similarity reaches
+   ``adequacy.lexical_minimum`` (null: BM25 never suffices), or its cosine similarity reaches
    ``adequacy.dense_minimum`` and at least one query word occurs in the corpus
    (``adequacy.dense_requires_known_term``). Short nonsense queries such as
    "qwerty asdf" otherwise reach a high similarity through the instruction prompt
@@ -67,7 +67,8 @@ def checked_configuration(config):
         and len(dense['query_prompt']) <= 500
         and _count(dense['candidates'], 5, 500)
         and isinstance(adequacy, dict) and set(adequacy) == ADEQUACY_KEYS
-        and _number(adequacy['lexical_minimum'], 0, 1000) and _number(adequacy['dense_minimum'], -1, 1)
+        and (adequacy['lexical_minimum'] is None or _number(adequacy['lexical_minimum'], 0, 1000))
+        and _number(adequacy['dense_minimum'], -1, 1)
         and type(adequacy['dense_requires_known_term']) is bool
         and isinstance(fusion, dict) and fusion.get('method') == 'reciprocal_rank'
         and set(fusion) == {'method', 'k'} and _count(fusion['k'], 1, 1000))
@@ -133,8 +134,9 @@ def candidates(store, query, corpus, config, vector=None):
 def adequate(ranked, known, adequacy):
     """Keep candidates that pass the lexical or the dense threshold (order preserved)."""
     dense_allowed = known or not adequacy['dense_requires_known_term']
+    lexical_minimum = adequacy['lexical_minimum']
     return [row for row in ranked
-            if (row['bm25'] is not None and row['bm25'] >= adequacy['lexical_minimum'])
+            if (lexical_minimum is not None and row['bm25'] is not None and row['bm25'] >= lexical_minimum)
             or (dense_allowed and row['similarity'] is not None and row['similarity'] >= adequacy['dense_minimum'])]
 
 

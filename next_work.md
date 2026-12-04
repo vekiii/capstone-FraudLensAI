@@ -1,3 +1,17 @@
+## Held-out i prag bez lažnog no_match — 4. decembar 2026.
+
+Qwen3 sa pragom 0,55 promašio je po jedno pitanje sa odgovorom na razvojnom i na
+held-out delu (`no_match` za parafraze sličnosti 0,545 i 0,514). Po pravilu tima da
+se to ne sme desiti, produkcijski prag je 0,50, izabran na razvojnom delu skupa
+`evals/retrieval-v3` (135 upita, od toga 48 negativnih). Rezultat: 0/87 lažnih
+`no_match`, odbijeno 36/48 negativnih (svih 24 nepovezanih, 12/24 bliskih AML-u),
+krajnji Hit@5 0,83. Held-out za 0,50 nije čista potvrda, jer je held-out za 0,55
+već bio viđen. Store aplikacije je ažuriran za 2,3 s, bez ponovnog indeksiranja.
+[Dokaz](evidence/tasks/rag-retrieval-heldout-v3-2026-12-04.md).
+
+Sledeći korak: besplatni Google model kao provider za izveštaje. Otvoreno je i
+rangiranje: 10/43 held-out pitanja ima rezultate bez relevantnog pasusa.
+
 ## Evaluacija pretrage v2 — 4. decembar 2026.
 
 Napravljen je zamrznut skup `evals/retrieval-v2` od 99 upita (87 sa odgovorom i 12

@@ -1,0 +1,1406 @@
+{
+ "set_id": "retrieval-v3",
+ "relevance": "A passage is relevant if, for some target, it is in that document, in that section when given, and contains the phrase when given (case-insensitive, whitespace-normalized).",
+ "labels": [
+  {
+   "id": "R2-001",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-230",
+     "section": "(d) Beneficial owner",
+     "contains": "25 percent"
+    }
+   ]
+  },
+  {
+   "id": "R2-002",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-230",
+     "section": "(h) Exemptions"
+    }
+   ]
+  },
+  {
+   "id": "R2-003",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-230",
+     "section": "(j) Reliance on another financial institution"
+    }
+   ]
+  },
+  {
+   "id": "R2-004",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(b) Filing procedures",
+     "contains": "30 calendar days"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Timing of a SAR Filing",
+     "contains": "30 calendar days"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "contains": "30 calendar days"
+    }
+   ]
+  },
+  {
+   "id": "R2-005",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Overview",
+     "contains": "regardless of a potential suspect"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "contains": "regardless of a potential suspect"
+    }
+   ]
+  },
+  {
+   "id": "R2-006",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(d) Retention of records"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Record Retention and Supporting Documentation"
+    },
+    {
+     "doc_id": "fincen-fin-2007-g003-supporting-documentation",
+     "contains": "five years"
+    }
+   ]
+  },
+  {
+   "id": "R2-007",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(c) Exceptions"
+    }
+   ]
+  },
+  {
+   "id": "R2-008",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-311",
+     "section": "Rule text"
+    }
+   ]
+  },
+  {
+   "id": "R2-009",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-314",
+     "section": "Rule text"
+    },
+    {
+     "doc_id": "fincen-sar-faqs-2025",
+     "section": "Question 1: SAR Filings for Potential Structuring-related Activity"
+    }
+   ]
+  },
+  {
+   "id": "R2-010",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(e) Confidentiality of SARs"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Prohibition of SAR Disclosure"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "3. Prohibition on Disclosures by Financial Institutions"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "1. Confidentiality of FinCEN SARs"
+    }
+   ]
+  },
+  {
+   "id": "R2-011",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-210"
+    }
+   ]
+  },
+  {
+   "id": "R2-012",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(f) Limitation on liability"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Safe Harbor for Banks From Civil Liability for Suspicious Activity Reporting"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "FinCEN Suspicious Activity Reporting (SAR) Filing Instructions",
+     "contains": "Safe Harbor"
+    }
+   ]
+  },
+  {
+   "id": "R2-013",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ecfr-31-cfr-1010-230",
+     "section": "(e) Legal entity customer"
+    }
+   ]
+  },
+  {
+   "id": "R2-014",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Managing Alerts"
+    }
+   ]
+  },
+  {
+   "id": "R2-015",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Notifying Board of Directors of SAR Filings"
+    }
+   ]
+  },
+  {
+   "id": "R2-016",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Identification of Unusual Activity",
+     "contains": "National Security Letter"
+    }
+   ]
+  },
+  {
+   "id": "R2-017",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Money Laundering",
+     "contains": "Shell Company Activity"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "contains": "shell compan"
+    },
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "contains": "shell compan"
+    }
+   ]
+  },
+  {
+   "id": "R2-018",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Terrorist Financing",
+     "contains": "charities"
+    }
+   ]
+  },
+  {
+   "id": "R2-019",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Money Laundering",
+     "contains": "reluctant, when establishing a new account"
+    }
+   ]
+  },
+  {
+   "id": "R2-020",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Money Laundering",
+     "contains": "lavish"
+    }
+   ]
+  },
+  {
+   "id": "R2-021",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Money Laundering",
+     "contains": "Bulk Currency"
+    }
+   ]
+  },
+  {
+   "id": "R2-022",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "SAR Quality"
+    }
+   ]
+  },
+  {
+   "id": "R2-023",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 2: Receipt of Grand Jury Subpoenas/Law Enforcement Inquiries and SAR Filing"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Identification of Unusual Activity",
+     "contains": "Law Enforcement Inquiries"
+    }
+   ]
+  },
+  {
+   "id": "R2-024",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-common-errors-2007",
+     "section": "(1) The Importance of Complete SAR Narratives"
+    },
+    {
+     "doc_id": "fincen-sar-narrative-guidance-2003",
+     "section": "Collecting Information for the SAR Narrative"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "Part V Suspicious Activity Information – Narrative",
+     "contains": "who"
+    }
+   ]
+  },
+  {
+   "id": "R2-025",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-narrative-guidance-2003",
+     "section": "Organizing Information in the SAR Narrative"
+    }
+   ]
+  },
+  {
+   "id": "R2-026",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-narrative-guidance-2003",
+     "section": "Examples of SARs Filed By Casinos and Card Clubs (SAR-Cs)"
+    }
+   ]
+  },
+  {
+   "id": "R2-027",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-narrative-guidance-2003",
+     "section": "Examples of SARs Filed by Depository Institutions",
+     "contains": "insufficient"
+    }
+   ]
+  },
+  {
+   "id": "R2-028",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-common-errors-2007",
+     "section": "Missing or Incomplete Filer Employer Identification Number (“EIN”): The EIN of"
+    }
+   ]
+  },
+  {
+   "id": "R2-029",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-common-errors-2007",
+     "section": "Failure to Explain Information in Supporting Documents: All SAR Form Instructions"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "contains": "do not include supporting documentation"
+    }
+   ]
+  },
+  {
+   "id": "R2-030",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2007-g003-supporting-documentation",
+     "section": "(2) What Constitutes Supporting Documentation"
+    },
+    {
+     "doc_id": "us-records",
+     "section": "Supporting documentation"
+    }
+   ]
+  },
+  {
+   "id": "R2-031",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2007-g003-supporting-documentation",
+     "section": "(3) No Legal Process is Required for Disclosure of Supporting Documentation"
+    },
+    {
+     "doc_id": "fincen-fin-2007-g003-supporting-documentation",
+     "section": "(1) Disclosure of Supporting Documentation to FinCEN and Appropriate Law Enforcement or Supervisory Agencies"
+    }
+   ]
+  },
+  {
+   "id": "R2-032",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2010-g006-sar-sharing-affiliates",
+     "section": "Overview"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "Sharing SARs with Head Offices, Controlling Companies, and Certain U.S. Affiliates"
+    },
+    {
+     "doc_id": "us-confidentiality",
+     "section": "Scope"
+    },
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "2. FinCEN SAR Sharing"
+    }
+   ]
+  },
+  {
+   "id": "R2-033",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 1: Requests by Law Enforcement for Financial Institutions to Maintain Accounts"
+    }
+   ]
+  },
+  {
+   "id": "R2-034",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 3: Maintaining a Customer Relationship Following the Filing of a SAR or Multiple SARs"
+    }
+   ]
+  },
+  {
+   "id": "R2-035",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 4: SAR Filing on Negative News Identified in Media Searches"
+    },
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 5: SAR Monitoring on Multiple Negative Media Alerts"
+    }
+   ]
+  },
+  {
+   "id": "R2-036",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 7: SAR Character Limits"
+    }
+   ]
+  },
+  {
+   "id": "R2-037",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-faqs-2025",
+     "section": "Question 1: SAR Filings for Potential Structuring-related Activity"
+    }
+   ]
+  },
+  {
+   "id": "R2-038",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-faqs-2025",
+     "section": "Question 4: No SAR Documentation"
+    }
+   ]
+  },
+  {
+   "id": "R2-039",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-faqs-2025",
+     "section": "Question 3: Continuing Activity Reviews – Timeline"
+    },
+    {
+     "doc_id": "fincen-sar-faqs-2025",
+     "section": "Question 2: Continuing Activity Reviews"
+    },
+    {
+     "doc_id": "ffiec-sar-overview",
+     "section": "SAR Decision Making",
+     "contains": "continuing"
+    }
+   ]
+  },
+  {
+   "id": "R2-040",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "Part II Suspicious Activity Information",
+     "contains": "Amount unknown"
+    }
+   ]
+  },
+  {
+   "id": "R2-041",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "Part I Subject Information",
+     "contains": "victims of the suspicious"
+    }
+   ]
+  },
+  {
+   "id": "R2-042",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "6. FinCEN SAR Electronic Filing Instructions",
+     "contains": "E-Filing"
+    }
+   ]
+  },
+  {
+   "id": "R2-043",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-sar-filing-instructions",
+     "section": "5. FinCEN SAR Filing Instructions",
+     "contains": "Who Must File"
+    },
+    {
+     "doc_id": "ecfr-31-cfr-1020-320",
+     "section": "(a) General"
+    }
+   ]
+  },
+  {
+   "id": "R2-044",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-joint-sar-faqs-2021",
+     "section": "Question 6: Information in Data Fields and Narrative"
+    }
+   ]
+  },
+  {
+   "id": "R2-045",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2020-a003-money-mules",
+     "section": "Financial Red Flag Indicators of COVID-19 Imposter Scams and Money Mule Schemes",
+     "contains": "mule"
+    }
+   ]
+  },
+  {
+   "id": "R2-046",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2020-a003-money-mules",
+     "section": "Financial Red Flag Indicators of COVID-19 Imposter Scams and Money Mule Schemes",
+     "contains": "impersonat"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+     "section": "Trends and Typologies of EFE and Associated Payments",
+     "contains": "impersonat"
+    }
+   ]
+  },
+  {
+   "id": "R2-047",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2020-a008-human-trafficking",
+     "section": "II. Behavioral and Financial Red Flag Indicators of Human Trafficking"
+    }
+   ]
+  },
+  {
+   "id": "R2-048",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2020-a008-human-trafficking",
+     "section": "I. New Typologies of Human Trafficking",
+     "contains": "front compan"
+    }
+   ]
+  },
+  {
+   "id": "R2-049",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2020-a008-human-trafficking",
+     "section": "Case Studies",
+     "contains": "Thai"
+    }
+   ]
+  },
+  {
+   "id": "R2-050",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+     "section": "Behavioral and Financial Red Flags of EFE and Associated Payments"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+     "section": "Trends and Typologies of EFE and Associated Payments",
+     "contains": "romance"
+    }
+   ]
+  },
+  {
+   "id": "R2-051",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+     "section": "Trends and Typologies of EFE and Associated Payments",
+     "contains": "known and trusted"
+    }
+   ]
+  },
+  {
+   "id": "R2-052",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2022-a002-elder-exploitation",
+     "contains": "gift card"
+    }
+   ]
+  },
+  {
+   "id": "R2-053",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "section": "Financial Red Flag Indicators of Kleptocracy and Foreign Public Corruption"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "section": "Typologies of Kleptocracy and Foreign Public Corruption",
+     "contains": "real estate"
+    }
+   ]
+  },
+  {
+   "id": "R2-054",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "section": "Typologies of Kleptocracy and Foreign Public Corruption",
+     "contains": "Wealth Extraction"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "section": "Introduction"
+    },
+    {
+     "doc_id": "fincen-fin-2022-a001-corruption",
+     "section": "Financial Red Flag Indicators of Kleptocracy and Foreign Public Corruption"
+    }
+   ]
+  },
+  {
+   "id": "R2-055",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "section": "Financial Typologies Associated with CMLNs Laundering Illicit Cartel Proceeds",
+     "contains": "mirror"
+    }
+   ]
+  },
+  {
+   "id": "R2-056",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "section": "Drivers of Chinese and Cartel Money Laundering"
+    },
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "section": "Overview of Chinese Money Laundering Networks"
+    }
+   ]
+  },
+  {
+   "id": "R2-057",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "section": "Red Flags Related to CMLNs Laundering Cartel Proceeds"
+    }
+   ]
+  },
+  {
+   "id": "R2-058",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-alert-pig-butchering-2023",
+     "section": "Methodology of a Pig Butchering Scam"
+    },
+    {
+     "doc_id": "fincen-alert-pig-butchering-2023",
+     "section": "Overview"
+    },
+    {
+     "doc_id": "fincen-alert-pig-butchering-2023",
+     "section": "Red Flag Indicators"
+    }
+   ]
+  },
+  {
+   "id": "R2-059",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-alert-pig-butchering-2023",
+     "contains": "FIN-2023-PIGBUTCHERING"
+    }
+   ]
+  },
+  {
+   "id": "R2-060",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-alert-pig-butchering-2023",
+     "section": "Red Flag Indicators"
+    }
+   ]
+  },
+  {
+   "id": "R2-061",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "section": "Vulnerable Business Processes Compromised"
+    },
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "section": "Updated Operational Definitions for Email Compromise Fraud"
+    },
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "section": "General Trends in BEC Schemes and Financial Flows"
+    },
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "section": "Information for U.S. Financial Institutions",
+     "contains": "payment"
+    }
+   ]
+  },
+  {
+   "id": "R2-062",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "contains": "W-2"
+    }
+   ]
+  },
+  {
+   "id": "R2-063",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-bec-advisory-2019",
+     "section": "Information for U.S. Financial Institutions",
+     "contains": "verif"
+    }
+   ]
+  },
+  {
+   "id": "R2-064",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Funnel Accounts and Trade-Based Money Laundering Red Flags"
+    },
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Funnel Accounts and Trade-Based Money Laundering"
+    }
+   ]
+  },
+  {
+   "id": "R2-065",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Background"
+    },
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Overview"
+    }
+   ]
+  },
+  {
+   "id": "R2-066",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Funnel Accounts and Trade-Based Money Laundering"
+    },
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "Funnel Accounts and Trade-Based Money Laundering Red Flags"
+    },
+    {
+     "doc_id": "fincen-fin-2014-a005",
+     "section": "APPENDIX I"
+    },
+    {
+     "doc_id": "fincen-fin-2025-a003-cmln",
+     "contains": "trade-based"
+    }
+   ]
+  },
+  {
+   "id": "R2-067",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Official"
+    }
+   ]
+  },
+  {
+   "id": "R2-068",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Offshore legal person"
+    }
+   ]
+  },
+  {
+   "id": "R2-069",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Submitting information, data and documents to the Administration"
+    }
+   ]
+  },
+  {
+   "id": "R2-070",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Keeping records, protecting and keeping data in those records"
+    }
+   ]
+  },
+  {
+   "id": "R2-071",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Correspondent relationship with banks and other similar institutions from foreign countries"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "1. Correspondent relationship with a bank or other similar institution of a foreign state"
+    }
+   ]
+  },
+  {
+   "id": "R2-072",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "8. Virtual currency service providers"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Product risk (4)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Customer risk (7)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (5)"
+    }
+   ]
+  },
+  {
+   "id": "R2-073",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Determination and verification of identity without the customer’s physical presence"
+    }
+   ]
+  },
+  {
+   "id": "R2-074",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Appointing the compliance officer and his deputy"
+    }
+   ]
+  },
+  {
+   "id": "R2-075",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Mandatory regular professional education, training and development for employees"
+    }
+   ]
+  },
+  {
+   "id": "R2-076",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (2)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (3)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (4)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (5)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Geographic risk (6)"
+    }
+   ]
+  },
+  {
+   "id": "R2-077",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Product risk"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "3. Electronic money issuers"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Customer risk (2)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Distribution risk"
+    }
+   ]
+  },
+  {
+   "id": "R2-078",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Product risk (3)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Customer risk (4)"
+    },
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Business relationship risk"
+    },
+    {
+     "doc_id": "ffiec-appendix-f-red-flags",
+     "section": "Potentially Suspicious Activity That May Indicate Money Laundering",
+     "contains": "Insurance"
+    }
+   ]
+  },
+  {
+   "id": "R2-079",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "nbs-smernice-spn-2025-en",
+     "section": "Composing the indicator list"
+    }
+   ]
+  },
+  {
+   "id": "R2-080",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "Abstract"
+    },
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "6 Conclusions"
+    },
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "3 Synthetic Datasets",
+     "contains": "AMLworld"
+    }
+   ]
+  },
+  {
+   "id": "R2-081",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "contains": "fan-"
+    },
+    {
+     "doc_id": "ibm-guide",
+     "section": "Field limitations"
+    }
+   ]
+  },
+  {
+   "id": "R2-082",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "4 Performance Evaluation of Machine Learning Models"
+    }
+   ]
+  },
+  {
+   "id": "R2-083",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ibm-aml-data-readme",
+     "section": "Overview",
+     "contains": "CDLA"
+    },
+    {
+     "doc_id": "ibm-guide",
+     "section": "Field limitations"
+    }
+   ]
+  },
+  {
+   "id": "R2-084",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "2 Related Work"
+    },
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "3 Synthetic Datasets",
+     "contains": "privacy"
+    },
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "1 Introduction"
+    },
+    {
+     "doc_id": "ibm-aml-paper-2023",
+     "section": "7 Ethics"
+    }
+   ]
+  },
+  {
+   "id": "R2-085",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "sim-review",
+     "section": "Review"
+    }
+   ]
+  },
+  {
+   "id": "R2-086",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "sim-missing",
+     "section": "Missingness"
+    }
+   ]
+  },
+  {
+   "id": "R2-087",
+   "answerable": true,
+   "targets": [
+    {
+     "doc_id": "sim-citation",
+     "section": "Narrative"
+    }
+   ]
+  },
+  {
+   "id": "R2-088",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-089",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-090",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-091",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-092",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-093",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-094",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-095",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-096",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-097",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-098",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R2-099",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-100",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-101",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-102",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-103",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-104",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-105",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-106",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-107",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-108",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-109",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-110",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-111",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-112",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-113",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-114",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-115",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-116",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-117",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-118",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-119",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-120",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-121",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-122",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-123",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-124",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-125",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-126",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-127",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-128",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-129",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-130",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-131",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-132",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-133",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-134",
+   "answerable": false,
+   "targets": []
+  },
+  {
+   "id": "R3-135",
+   "answerable": false,
+   "targets": []
+  }
+ ]
+}

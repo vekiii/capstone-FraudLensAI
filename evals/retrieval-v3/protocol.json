@@ -1,0 +1,43 @@
+{
+ "set_id": "retrieval-v3",
+ "created": "2026-12-04",
+ "author": "Claude (AI), at Vedran's request; not reviewed by a person yet",
+ "corpus_id": "fraudlens-aml-knowledge-v2",
+ "corpus_version": "corpus_c6318733f8d1b668678fe2a77d3975754fad79fcc9cff7c3258e1ec93162bb5a",
+ "manifest_sha256": "664a42200854ab2db6dedf8f088dc8feb4d918c6b2522e22521b555f574f0d43",
+ "questions_sha256": "0d967399d574955b9097c6d48c7a7fcda933e879e182d479ad733a801e0b6dfe",
+ "labels_sha256": "bde876421b7da86ee260b6cc7fdc27fba6798a014caced36d44d4a40e57e2957",
+ "counts": {
+  "development/keyword": 12,
+  "development/negative_domain": 12,
+  "development/negative_offtopic": 12,
+  "development/paraphrase": 15,
+  "development/question": 17,
+  "held_out/keyword": 12,
+  "held_out/negative_domain": 12,
+  "held_out/negative_offtopic": 12,
+  "held_out/paraphrase": 14,
+  "held_out/question": 17
+ },
+ "metrics": [
+  "hit@1",
+  "hit@3",
+  "hit@5",
+  "hit@10",
+  "mrr@10 (answerable)",
+  "end-to-end hit@5 with adequacy",
+  "negative rejection (no_match)"
+ ],
+ "rules": [
+  "Tune thresholds, K and model on the development split only.",
+  "Report the held-out split for a chosen configuration; do not tune on it.",
+  "Labels are read only by the benchmark, never by runtime retrieval.",
+  "Changing questions or labels creates a new set version, not an edit of this one."
+ ],
+ "derived_from": {
+  "set_id": "retrieval-v2",
+  "protocol_sha256": "9c2b5eeb612681bd7e4b2e9ab7b2f4d496f4654c9ed9dcd16cae27436f602210",
+  "change": "Same 99 queries and labels (ids R2-*), plus 36 negatives (ids R3-*) so that negatives are 48 of 135."
+ },
+ "disclosure": "The held-out answerable queries (R2-*) were already scored once in the v2 run (2026-12-04-qwen3-vs-granite-r2). The configuration chosen afterwards, Qwen3 with dense >= 0.55, was selected from v2 development results only."
+}
