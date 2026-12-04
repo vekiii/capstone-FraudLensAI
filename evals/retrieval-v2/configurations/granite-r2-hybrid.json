@@ -1,0 +1,37 @@
+{
+ "configuration_version": 3,
+ "algorithm": "hybrid",
+ "status": "comparison_only",
+ "corpus": "fraudlens-aml-knowledge-v2",
+ "maximum_results": 5,
+ "lexical": {
+  "algorithm": "bm25",
+  "k1": 1.2,
+  "b": 0.75,
+  "variant": "english_coverage_v5",
+  "query_normalization": "legacy",
+  "candidates": 50
+ },
+ "dense": {
+  "library": "sentence-transformers",
+  "model": "ibm-granite/granite-embedding-english-r2",
+  "revision": "47ea694b257b703fee9253d75c2b1f2985180498",
+  "dimensions": 768,
+  "max_seq_length": 1024,
+  "normalize": true,
+  "document_template": "{title}\n{headings}\n\n{text}",
+  "query_prompt": "",
+  "candidates": 50,
+  "dtype": "float32"
+ },
+ "fusion": {
+  "method": "reciprocal_rank",
+  "k": 60
+ },
+ "adequacy": {
+  "lexical_minimum": 5.0,
+  "dense_minimum": 0.6,
+  "dense_requires_known_term": true
+ },
+ "notes": "Comparison configuration for the retrieval-v2 evaluation: same lexical side, fusion and K as production; Granite English R2 (Apache-2.0, no query prompt, CLS pooling). The adequacy thresholds are Qwen3 values and not calibrated for this model."
+}

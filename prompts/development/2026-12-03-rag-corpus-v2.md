@@ -24,3 +24,9 @@ verbatim. Nothing was redacted. Execution and results:
 
 7. Embedding index and hybrid search (2026-12-04), after asking for the next step:
    > Odlicno. Hajde onda implementiraj embedding ideks sa hibridnom pretragom nad v2. Kako to mislis da cu raditi RAG bez vektorske baze? Zar mi za OpenAI embedding API nije potreban placeni kljuc? Ja to nemam. Posto je ovo produkciona faza, mislim da je najbolje naci neki free embedding model sa Hugging Face-a. S obzirom da radimo na engleskom jeziku, tu postoji gomila dobrih modela. Koji bi ti preporucio za finansijske svrhe? Povecaj i potrebni budzet za model koliko mislis da je dovoljno za K=5 nadjenih chunkova.
+
+8. Retrieval evaluation set and measurement (2026-12-04):
+   > Napravi v2 evaluacioni skup i izmeri BM25, dense i hibrid (necemo cekati Milana). Na osnovu rezultata, razmislicemo o pragovima, K i izboru modela. Pre nego sto krenes sa pozivima, razmisli o tome koliko ce oni trajati posto koristim CPU (znam da AI modeli lokalno zahtevaju GPU za brze pokretanje). Ukoliko ce cekanje biti nenormalno veliko, nemoj da pokreces, vec cemo smisliti alternativu.
+   > Za drugi LLM provajder koristio bih free Google modele. Alternativni IBM Granite English R2 definitivno stavi kao model koji cemo pokusati za poredjenje kada budes smatrao da za taj korak dodje vreme.
+   > Da li hoces da kazes da ce pokretanje sistema na CPU svaki put da traje oko 23 minuta?
+   > Dodaj slobodno embeddings, odonosno sentence-transformer i torch za CPU. Na zalost, radim na lap topu, pa nemam GPU.

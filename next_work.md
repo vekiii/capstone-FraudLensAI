@@ -1,3 +1,20 @@
+## Evaluacija pretrage v2 — 4. decembar 2026.
+
+Napravljen je zamrznut skup `evals/retrieval-v2` od 99 upita (87 sa odgovorom i 12
+negativnih; 50 razvojnih i 49 held-out). Pitanja i oznake je napisao Claude, a
+čovek ih još nije pregledao. Izmereni su BM25, dense i hibrid za Qwen3 i Granite R2;
+cela evaluacija na CPU-u traje 518 s. Hit@5, sve podele: BM25 0,69, dense Qwen3 0,83,
+hibrid Qwen3 (produkcija) 0,83, dense Granite 0,87, hibrid Granite 0,89. Granite je
+6 puta brži po upitu (63 prema 399 ms), ali ne razdvaja upite bez odgovora; Qwen3
+razdvaja. Kod Qwen3 BM25 prag ne pomaže, a samo vektorski prag 0,55 je na razvojnom
+delu bolji od sadašnjeg. Torch je sada sa PyTorch CPU indeksa. Testovi: benchmark 11,
+backend 1.484 prošlo uz iste stare padove.
+[Dokaz](evidence/tasks/rag-retrieval-eval-v2-2026-12-04.md).
+
+Sledeći korak: tim bira model, pragove i K na osnovu razvojnih rezultata, zatim se
+held-out jednom pokreće za izabranu konfiguraciju. Posle toga dolazi besplatni Google
+model kao provider za izveštaje (Vedranov izbor).
+
 ## Hibridna pretraga nad v2 — 4. decembar 2026.
 
 Pretraga nad korpusom v2 je hibridna: BM25 i lokalni embedding model

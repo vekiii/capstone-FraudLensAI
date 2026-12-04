@@ -1,0 +1,37 @@
+{
+ "set_id": "retrieval-v2",
+ "created": "2026-12-04",
+ "author": "Claude (AI), at Vedran's request; not reviewed by a person yet",
+ "corpus_id": "fraudlens-aml-knowledge-v2",
+ "corpus_version": "corpus_c6318733f8d1b668678fe2a77d3975754fad79fcc9cff7c3258e1ec93162bb5a",
+ "manifest_sha256": "664a42200854ab2db6dedf8f088dc8feb4d918c6b2522e22521b555f574f0d43",
+ "questions_sha256": "a3770c4f5ba2660f944ba0615b946c640b280c0759e7251fcb69cdb60935119f",
+ "labels_sha256": "86690d5fb5650172b99807825bb187966e8602d3e910e36bb5cb1ff4e8eddf48",
+ "counts": {
+  "development/keyword": 12,
+  "development/negative_domain": 3,
+  "development/negative_offtopic": 3,
+  "development/paraphrase": 15,
+  "development/question": 17,
+  "held_out/keyword": 12,
+  "held_out/negative_domain": 3,
+  "held_out/negative_offtopic": 3,
+  "held_out/paraphrase": 14,
+  "held_out/question": 17
+ },
+ "metrics": [
+  "hit@1",
+  "hit@3",
+  "hit@5",
+  "hit@10",
+  "mrr@10 (answerable)",
+  "end-to-end hit@5 with adequacy",
+  "negative rejection (no_match)"
+ ],
+ "rules": [
+  "Tune thresholds, K and model on the development split only.",
+  "Report the held-out split for a chosen configuration; do not tune on it.",
+  "Labels are read only by the benchmark, never by runtime retrieval.",
+  "Changing questions or labels creates a new set version, not an edit of this one."
+ ]
+}

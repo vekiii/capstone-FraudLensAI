@@ -80,17 +80,21 @@ def checked_configuration(config):
     return config
 
 
-def dense_ranked(store, corpus, dense, query):
-    """(similarity, passage_id) for the best ``dense.candidates`` passages."""
-    import numpy
-    ids, matrix = store.embedding_index(embeddings.index_version(corpus, dense))
+def query_vector(dense, query):
     try:
-        vector = numpy.asarray(embeddings.embed_query(dense, query), dtype='<f4')
+        return embeddings.embed_query(dense, query)
     except embeddings.EmbeddingUnavailable as exc:
         raise KnowledgeUnavailable(str(exc)) from exc
+
+
+def dense_ranked(store, corpus, dense, query, vector=None, depth=None):
+    """(similarity, passage_id), best first, for ``dense.candidates`` (or ``depth``) passages."""
+    import numpy
+    ids, matrix = store.embedding_index(embeddings.index_version(corpus, dense))
+    vector = numpy.asarray(query_vector(dense, query) if vector is None else vector, dtype='<f4')
     similarities = matrix @ vector
     order = sorted(range(len(ids)), key=lambda i: (-float(similarities[i]), ids[i]))
-    return [(float(similarities[i]), ids[i]) for i in order[:dense['candidates']]]
+    return [(float(similarities[i]), ids[i]) for i in order[:depth or dense['candidates']]]
 
 
 def known_term(corpus, passages, query):
@@ -101,33 +105,49 @@ def known_term(corpus, passages, query):
                if term not in ENGLISH_FUNCTION_WORDS and len(term) > 2)
 
 
-def hybrid_search(store, query, corpus, retrieval, config):
-    checked_configuration(config)
+def candidates(store, query, corpus, config, vector=None):
+    """Fused candidates, best first: dicts with passage_id, fused, bm25 and similarity.
+
+    ``bm25`` / ``similarity`` are None when the passage was not in that candidate list.
+    ``known_term`` says whether the query has a word that occurs in the corpus.
+    """
     lexical, dense, k = config['lexical'], config['dense'], config['fusion']['k']
-    adequacy = config['adequacy']
-    passages = {p['passage_id']: p for p in store.passages(corpus)}
+    passages = store.passages(corpus)
     if not passages:
         raise KnowledgeUnavailable('Empty corpus')
-    lexical_ranked = bm25_ranked(list(passages.values()), query, lexical, 'legacy', 0)
-    lexical_ranked = lexical_ranked[:lexical['candidates']]
-    dense_list = dense_ranked(store, corpus, dense, query)
-    dense_allowed = not adequacy['dense_requires_known_term'] or known_term(
-        corpus, list(passages.values()), query)
-    fused, adequate = {}, set()
-    for rank, (score, passage) in enumerate(lexical_ranked, 1):
-        fused[passage['passage_id']] = fused.get(passage['passage_id'], 0.0) + 1 / (k + rank)
-        if score >= adequacy['lexical_minimum']:
-            adequate.add(passage['passage_id'])
-    for rank, (similarity, passage_id) in enumerate(dense_list, 1):
-        fused[passage_id] = fused.get(passage_id, 0.0) + 1 / (k + rank)
-        if dense_allowed and similarity >= adequacy['dense_minimum']:
-            adequate.add(passage_id)
-    ranked = sorted(((score, pid) for pid, score in fused.items() if pid in adequate),
-                    key=lambda item: (-item[0], item[1]))
+    rows = {}
+    for rank, (score, passage) in enumerate(bm25_ranked(passages, query, lexical, 'legacy', 0)
+                                            [:lexical['candidates']], 1):
+        row = rows.setdefault(passage['passage_id'], dict(passage_id=passage['passage_id'], fused=0.0,
+                                                          bm25=None, similarity=None))
+        row['fused'] += 1 / (k + rank)
+        row['bm25'] = score
+    for rank, (similarity, passage_id) in enumerate(dense_ranked(store, corpus, dense, query, vector), 1):
+        row = rows.setdefault(passage_id, dict(passage_id=passage_id, fused=0.0, bm25=None, similarity=None))
+        row['fused'] += 1 / (k + rank)
+        row['similarity'] = similarity
+    ranked = sorted(rows.values(), key=lambda row: (-row['fused'], row['passage_id']))
+    return ranked, known_term(corpus, passages, query)
+
+
+def adequate(ranked, known, adequacy):
+    """Keep candidates that pass the lexical or the dense threshold (order preserved)."""
+    dense_allowed = known or not adequacy['dense_requires_known_term']
+    return [row for row in ranked
+            if (row['bm25'] is not None and row['bm25'] >= adequacy['lexical_minimum'])
+            or (dense_allowed and row['similarity'] is not None and row['similarity'] >= adequacy['dense_minimum'])]
+
+
+def hybrid_search(store, query, corpus, retrieval, config):
+    checked_configuration(config)
+    ranked, known = candidates(store, query, corpus, config)
+    kept = adequate(ranked, known, config['adequacy'])
+    passages = {p['passage_id']: p for p in store.passages(corpus)}
+    limit = config['maximum_results']
     result = SearchResult(validate('SearchResult', dict(
         contract_version=1, corpus_version=corpus, retrieval_version=retrieval,
-        query=query, status='matched' if ranked else 'no_match',
-        hits=[dict(rank=i + 1, score=score, passage=passages[pid])
-              for i, (score, pid) in enumerate(ranked[:config['maximum_results']])])))
-    result.truncated = len(ranked) > config['maximum_results']
+        query=query, status='matched' if kept else 'no_match',
+        hits=[dict(rank=i + 1, score=row['fused'], passage=passages[row['passage_id']])
+              for i, row in enumerate(kept[:limit])])))
+    result.truncated = len(kept) > limit
     return result
