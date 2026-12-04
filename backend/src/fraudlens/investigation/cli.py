@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 from fraudlens.investigation.knowledge import KnowledgeStore, stage
@@ -135,8 +136,19 @@ def main(argv=None):
             config_path = Path(args.retrieval) if args.retrieval else Path(args.manifest).parent / 'retrieval.json'
             config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else None
             stage(args.manifest)  # Reject invalid sources before opening a store.
+            hybrid = config is not None and config.get('algorithm') == 'hybrid'
+            if hybrid:
+                from fraudlens.investigation.retrieval_hybrid import checked_configuration
+                checked_configuration(config)
             store = KnowledgeStore(args.store)
             version = store.publish(args.manifest)
+            if hybrid:
+                # Build the index before saving the configuration, so the active
+                # retrieval configuration never points at a missing index.
+                from fraudlens.investigation.embeddings import build_index
+                started = time.monotonic()
+                index = build_index(store, version, config['dense'])
+                print('Embedding index:', index, f'({time.monotonic() - started:.1f} s)')
             if config is not None:
                 print('Retrieval version:', store.save_configuration(config))
             print('Published corpus:', version)

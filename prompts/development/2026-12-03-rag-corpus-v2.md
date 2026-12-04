@@ -18,3 +18,9 @@ verbatim. Nothing was redacted. Execution and results:
 
 5. Reviewer removal and switch to v2 (amendment, same day):
    > Izbacili smo recezente iz projekta. Stavi da aplikacija koristi v2 sada.
+
+6. Licensed reference papers (2026-12-03):
+   > Izbaci arXiv PDF iz gita i stavi ga u .gitignore.
+
+7. Embedding index and hybrid search (2026-12-04), after asking for the next step:
+   > Odlicno. Hajde onda implementiraj embedding ideks sa hibridnom pretragom nad v2. Kako to mislis da cu raditi RAG bez vektorske baze? Zar mi za OpenAI embedding API nije potreban placeni kljuc? Ja to nemam. Posto je ovo produkciona faza, mislim da je najbolje naci neki free embedding model sa Hugging Face-a. S obzirom da radimo na engleskom jeziku, tu postoji gomila dobrih modela. Koji bi ti preporucio za finansijske svrhe? Povecaj i potrebni budzet za model koliko mislis da je dovoljno za K=5 nadjenih chunkova.

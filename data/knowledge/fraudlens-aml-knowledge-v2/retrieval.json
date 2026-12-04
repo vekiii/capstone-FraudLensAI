@@ -1,20 +1,37 @@
 {
-  "configuration_version": 2,
-  "algorithm": "bm25",
-  "status": "demo_heuristic_unvalidated",
-  "k1": 1.2,
-  "b": 0.75,
-  "normalization": [
-    "NFKC",
-    "casefold"
-  ],
-  "tokenization": "Unicode alphanumeric sequences",
-  "term_policy": "deduplicate query terms; sum in ascending normalized-token order",
-  "tie_break": "passage_id ascending",
+  "configuration_version": 3,
+  "algorithm": "hybrid",
+  "status": "heuristic_unvalidated",
+  "corpus": "fraudlens-aml-knowledge-v2",
   "maximum_results": 5,
-  "adequacy_cutoff": 0.5,
-  "cutoff_status": "Copied from fraudlens-aml-knowledge-v1 so a reviewed v2 corpus can be prepared; 0.5 is the v1 demo heuristic and has not been evaluated on v2.",
-  "glossary": null,
-  "body_only": true,
-  "corpus": "fraudlens-aml-knowledge-v2"
+  "lexical": {
+    "algorithm": "bm25",
+    "k1": 1.2,
+    "b": 0.75,
+    "variant": "english_coverage_v5",
+    "query_normalization": "legacy",
+    "candidates": 50
+  },
+  "dense": {
+    "library": "sentence-transformers",
+    "model": "Qwen/Qwen3-Embedding-0.6B",
+    "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+    "dimensions": 1024,
+    "max_seq_length": 1024,
+    "normalize": true,
+    "document_template": "{title}\n{headings}\n\n{text}",
+    "query_prompt": "Instruct: Given a question from an anti-money-laundering investigation, retrieve passages from AML guidance, regulations and red-flag lists that answer it\nQuery:",
+    "candidates": 50,
+    "dtype": "float32"
+  },
+  "fusion": {
+    "method": "reciprocal_rank",
+    "k": 60
+  },
+  "adequacy": {
+    "lexical_minimum": 5.0,
+    "dense_minimum": 0.6,
+    "dense_requires_known_term": true
+  },
+  "notes": "Hybrid BM25 + Qwen3-Embedding-0.6B (Apache-2.0, pinned revision) fused by reciprocal rank. Adequacy thresholds were set on 30 probe queries written during implementation (22 AML, 8 unrelated), not on an evaluation set; tune them on the v2 evaluation set. See docs/decisions/rag-hybrid-retrieval.md."
 }

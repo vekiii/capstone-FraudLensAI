@@ -72,8 +72,9 @@ def test_prepare_pins_actual_prompt_and_policy_without_opening_expectations(tmp_
         return data
 
     monkeypatch.setattr(runner.core, 'load', guarded)
+    # The v8 live run used the 48,000 B input cap that was then the default.
     monkeypatch.setattr(runner.core, 'load_settings', lambda: InvestigationSettings(
-        provider='openai', model='gpt-6-luna', api_key='AUTHORED-NOT-REAL'))
+        provider='openai', model='gpt-6-luna', api_key='AUTHORED-NOT-REAL', max_input_bytes=48000))
     if artifact_state != 'valid':
         error = ValueError if artifact_state == 'changed' else FileNotFoundError
         with pytest.raises(error):

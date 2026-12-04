@@ -2,7 +2,9 @@
 Current update (2026-12-03): the app uses
 [fraudlens-aml-knowledge-v2](fraudlens-aml-knowledge-v2/README.md), prepared with
 its own manifest. The team removed the reviewer role, so v2 documents need no named
-reviewer ([decision](../../docs/decisions/rag-corpus-v2.md)). The rest of this file
+reviewer ([decision](../../docs/decisions/rag-corpus-v2.md)). Search over v2 is
+hybrid: BM25 plus a local embedding model
+([decision](../../docs/decisions/rag-hybrid-retrieval.md)). The rest of this file
 describes v1, which stays unchanged and reviewed for the frozen evaluations; its
 source, privacy and provider rules still apply.
 

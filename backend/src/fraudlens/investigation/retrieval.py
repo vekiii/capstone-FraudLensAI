@@ -44,19 +44,8 @@ class SearchResult(dict):
     truncated = False
 
 
-def search(store, query, corpus, retrieval):
-    query = validate('SearchArguments', {'query': query})['query']
-    config = store.configuration(retrieval)
-    policy = config.get('query_normalization', 'legacy')
-    if not isinstance(policy, str) or policy not in ('legacy', 'sr_cyrillic_to_latin_v1'):
-        raise KnowledgeUnavailable('Unknown query normalization policy')
-    cutoff = config.get('adequacy_cutoff')
-    if (isinstance(cutoff, bool) or not isinstance(cutoff, (int, float))
-            or not math.isfinite(cutoff) or cutoff < 0
-            or config.get('algorithm') != 'bm25' or config.get('k1') != 1.2
-            or config.get('b') != .75 or config.get('maximum_results') != 5):
-        raise KnowledgeUnavailable('Retrieval configuration unavailable')
-    passages = store.passages(corpus)
+def bm25_ranked(passages, query, config, policy, cutoff):
+    """BM25 scores above ``cutoff``, best first; shared by the BM25 and hybrid paths."""
     variant = config.get('variant','baseline')
     coverage_variant = variant in ('english_coverage_v4', 'english_coverage_v5')
     if variant not in ('baseline','title_glossary', 'english_coverage_v4', 'english_coverage_v5'):
@@ -109,6 +98,26 @@ def search(store, query, corpus, retrieval):
         if score > 0 and score >= cutoff:
             ranked.append((score, passage))
     ranked.sort(key=lambda item: (-item[0], item[1]['passage_id']))
+    return ranked
+
+
+def search(store, query, corpus, retrieval):
+    query = validate('SearchArguments', {'query': query})['query']
+    config = store.configuration(retrieval)
+    if config.get('algorithm') == 'hybrid':
+        from fraudlens.investigation.retrieval_hybrid import hybrid_search
+        return hybrid_search(store, query, corpus, retrieval, config)
+    policy = config.get('query_normalization', 'legacy')
+    if not isinstance(policy, str) or policy not in ('legacy', 'sr_cyrillic_to_latin_v1'):
+        raise KnowledgeUnavailable('Unknown query normalization policy')
+    cutoff = config.get('adequacy_cutoff')
+    if (isinstance(cutoff, bool) or not isinstance(cutoff, (int, float))
+            or not math.isfinite(cutoff) or cutoff < 0
+            or config.get('algorithm') != 'bm25' or config.get('k1') != 1.2
+            or config.get('b') != .75 or config.get('maximum_results') != 5):
+        raise KnowledgeUnavailable('Retrieval configuration unavailable')
+    passages = store.passages(corpus)
+    ranked = bm25_ranked(passages, query, config, policy, cutoff)
     result = SearchResult(validate('SearchResult', dict(
         contract_version=1, corpus_version=corpus, retrieval_version=retrieval,
         query=query, status='matched' if ranked else 'no_match',

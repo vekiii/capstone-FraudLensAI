@@ -18,7 +18,7 @@ from fraudlens.investigation.provider import (
     scripted_draft,
 )
 from fraudlens.investigation.repair import REPAIR_HINTS
-from fraudlens.investigation.settings import InvestigationSettings
+from fraudlens.investigation.settings import MAX_PROVIDER_INPUT_BYTES, InvestigationSettings
 from fraudlens.investigation.tools import definitions
 
 runtime = workflow_runtime
@@ -88,7 +88,7 @@ def test_shared_schema_keeps_negative_claim_constraints(fault):
 
 @pytest.mark.parametrize('ceiling,target,succeeds', [
     (48000, 49925, True), (45000, 49925, False),
-    (48000, 53000, False), (60000, 53000, False),
+    (48000, 53000, False), (60000, 53000, True), (MAX_PROVIDER_INPUT_BYTES, MAX_PROVIDER_INPUT_BYTES + 5000, False),
 ])
 def test_sdk_repair_fits_without_losing_a_single_continuation_item(ceiling, target, succeeds):
     captured, outputs = [], []
@@ -100,7 +100,7 @@ def test_sdk_repair_fits_without_losing_a_single_continuation_item(ceiling, targ
     def handler(request):
         body = json.loads(request.content)
         captured.append(body)
-        assert len(request.content) <= min(48000, ceiling)
+        assert len(request.content) <= min(MAX_PROVIDER_INPUT_BYTES, ceiling)
         if len(captured) == 1:
             output = tool_output
         elif len(captured) == 2:
@@ -272,7 +272,7 @@ def test_oversized_repair_fails_closed_and_reopens_with_exact_dispatch_audit(run
                             for item in body['input'] if item.get('type') == 'function_call_output']
             draft = scripted_draft(conversation, 'grounded')
             draft['observed_facts'][0]['exact_assertions'][0]['value'] = '999999.00'
-            output = sized_output(body, draft, 53000)
+            output = sized_output(body, draft, MAX_PROVIDER_INPUT_BYTES + 5000)
         return httpx2.Response(200, json=response(output))
 
     _, request, make = runtime
@@ -285,7 +285,7 @@ def test_oversized_repair_fails_closed_and_reopens_with_exact_dispatch_audit(run
     assert result['state'] == 'failed' and result['failure']['code'] == 'budget_exhausted'
     assert result['failure']['outcome_unknown'] is False and result['report'] is None
     assert result['budget']['provider_requests'] == 5 and result['budget']['repairs'] == 1
-    assert len(captured) == 4 and max(captured) <= 48000
+    assert len(captured) == 4 and max(captured) <= MAX_PROVIDER_INPUT_BYTES
     with service.repo.connection() as db:
         rows = db.execute('SELECT sequence,outcome FROM provider_dispatches WHERE attempt_id=? ORDER BY sequence',
                           (created['attempt_id'],)).fetchall()

@@ -11,6 +11,7 @@ from typing import Protocol
 from fraudlens.investigation.models import SCHEMA, canonical, validate
 from fraudlens.investigation.repair import REPAIR_HINTS
 from fraudlens.investigation.report_policy import HUMAN_AUTHORITY_NOTICE
+from fraudlens.investigation.settings import MAX_PROVIDER_INPUT_BYTES
 
 ROOT = Path(__file__).resolve().parents[4]
 PRIVATE = re.compile(r'label|laundering|isfraud|reference.answer|source.path|source.row|reviewer', re.I)
@@ -80,7 +81,7 @@ def _bounded_transport(inner):
     class Transport(httpx2.AsyncBaseTransport):
         limit = 2097152
         exceeded = False
-        input_limit = 48000
+        input_limit = MAX_PROVIDER_INPUT_BYTES
         input_exceeded = False
 
         async def handle_async_request(self, request):
@@ -186,11 +187,11 @@ class OpenAIProvider:
             payload['tool_choice'] = remaining_limits['tool_choice']
         timeout = min(self.request_timeout_cap, remaining_limits['request_timeout'])
         if (timeout <= 0 or not 1 <= payload['max_output_tokens'] <= self.output_token_cap
-                or len(canonical(payload)) > min(48000, remaining_limits['max_input_bytes'])):
+                or len(canonical(payload)) > min(MAX_PROVIDER_INPUT_BYTES, remaining_limits['max_input_bytes'])):
             raise ProviderError('budget_exhausted')
         self.transport.limit = min(2097152, remaining_limits['max_response_bytes'])
         self.transport.exceeded = False
-        self.transport.input_limit = min(48000, remaining_limits['max_input_bytes'])
+        self.transport.input_limit = min(MAX_PROVIDER_INPUT_BYTES, remaining_limits['max_input_bytes'])
         self.transport.input_exceeded = False
         try:
             async with asyncio.timeout(timeout):
@@ -360,7 +361,7 @@ def _deduplicate_history_facts(result):
 def project_conversation(conversation):
     """Validate every turn, not merely initial context; private SDK items stay separate."""
     try:
-        if not isinstance(conversation, list) or len(canonical(conversation)) > 48000:
+        if not isinstance(conversation, list) or len(canonical(conversation)) > MAX_PROVIDER_INPUT_BYTES:
             raise ProviderError('provider_input_invalid')
         result = copy.deepcopy(conversation)
         for item in result:

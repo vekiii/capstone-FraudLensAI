@@ -22,9 +22,11 @@ The submitted snapshot has the same application code, application prompts and lo
 Use Git, uv, Python 3.14.x, Node 24.x and npm. Run the following in PowerShell from the repository root.
 
 ```powershell
-uv sync --locked --group dev
+uv sync --locked --group dev --group embeddings
 npm.cmd --prefix web ci
 ```
+
+The `embeddings` group (sentence-transformers, CPU torch) runs the local embedding model used by knowledge search over corpus v2.
 
 In terminal 1, start the API.
 

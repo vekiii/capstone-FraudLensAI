@@ -11,6 +11,7 @@ from test_investigation_api import runtime as api_runtime
 from fraudlens.investigation.context import HistoryReader, outbound_context
 from fraudlens.investigation.models import validate
 from fraudlens.investigation.provider import OpenAIProvider, Turn
+from fraudlens.investigation.settings import MAX_PROVIDER_INPUT_BYTES
 
 runtime = api_runtime
 
@@ -219,7 +220,7 @@ def test_oversized_provider_input_is_terminal_without_transport(runtime, monkeyp
     test_key = 'synthetic-budget-test-key'
     # The context fits on its own, but the serialized request also carries the
     # report schema, tool definitions and instructions.
-    synthetic_context = 'synthetic ' * 4500
+    synthetic_context = 'synthetic ' * ((MAX_PROVIDER_INPUT_BYTES - 5000) // 10)
 
     def unexpected_send(_request):
         pytest.fail('An oversized provider request must never reach transport')

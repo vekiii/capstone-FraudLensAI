@@ -1,11 +1,18 @@
-"""The investigation workflow runs end to end over the published v2 corpus (test provider)."""
+"""The investigation workflow runs end to end over the published v2 corpus (test provider).
+
+Retrieval uses the repository's hybrid configuration with the deterministic test embedder
+in place of the Hugging Face model, so the tools, workflow and API go through the
+hybrid path without downloading a model.
+"""
 import asyncio
 import json
 from uuid import uuid4
 
 import pytest
+from conftest import DIMENSIONS
 from fastapi.testclient import TestClient
 
+from fraudlens.investigation import embeddings
 from fraudlens.investigation.context import CaseContextReader
 from fraudlens.investigation.knowledge import KnowledgeStore, stage
 from fraudlens.investigation.models import ROOT, validate
@@ -17,14 +24,17 @@ V2 = ROOT / 'data/knowledge/fraudlens-aml-knowledge-v2'
 
 
 @pytest.fixture
-def v2_runtime(tmp_path, monkeypatch):
+def v2_runtime(tmp_path, monkeypatch, concept_embedder):
     manifest = json.loads((V2 / 'manifest.json').read_text(encoding='utf-8'))
     missing = [e['path'] for e in manifest['documents'] if not (V2 / 'documents' / e['path']).exists()]
     if missing:
         pytest.skip(f'licensed documents not converted locally: {missing}')
     store = KnowledgeStore(tmp_path / 'runs.sqlite')
     corpus = store.publish(V2 / 'manifest.json')
-    store.save_configuration(json.loads((V2 / 'retrieval.json').read_text(encoding='utf-8')))
+    config = json.loads((V2 / 'retrieval.json').read_text(encoding='utf-8'))
+    config['dense'] = dict(config['dense'], library='test-concepts', dimensions=DIMENSIONS)
+    embeddings.build_index(store, corpus, config['dense'])
+    store.save_configuration(config)
     monkeypatch.setenv('INVESTIGATION_ENABLED', 'true')
     monkeypatch.setenv('INVESTIGATION_PROVIDER', 'test')
     monkeypatch.setenv('INVESTIGATION_STORE', str(store.repository.path))

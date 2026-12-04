@@ -7,6 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from fraudlens.investigation.environment import read_environment
 
 ROOT = Path(__file__).resolve().parents[4]
+# Largest provider request body. 48,000 B fitted v1's short passages. A K=5 search over
+# corpus v2 returns at most 12,461 B to the model (20 probe queries), so 100,000 B covers
+# the observed v1 base request (47,915 B) plus four K=5 searches of up to 13,000 B.
+# See docs/decisions/rag-hybrid-retrieval.md.
+MAX_PROVIDER_INPUT_BYTES = 100000
 
 
 class InvestigationSettings(BaseModel):
@@ -39,7 +44,7 @@ class InvestigationSettings(BaseModel):
     max_tool_calls: int = Field(default=12, ge=1, le=12)
     total_timeout_seconds: int = Field(default=120, ge=1, le=120)
     request_timeout_seconds: int = Field(default=30, ge=1, le=60)
-    max_input_bytes: int = Field(default=48000, ge=1, le=48000)
+    max_input_bytes: int = Field(default=MAX_PROVIDER_INPUT_BYTES, ge=1, le=MAX_PROVIDER_INPUT_BYTES)
     max_output_tokens: int = Field(default=4096, ge=1, le=8192)
     max_response_bytes: int = Field(default=2097152, ge=1, le=2097152)
 

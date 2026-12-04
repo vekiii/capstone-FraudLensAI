@@ -140,7 +140,7 @@ def test_v2_publishes_without_reviewer_and_is_searchable(corpus_v2, tmp_path):
     passages = store.passages(version)
     assert passages == stage(manifest)['passages']
     from fraudlens.investigation.retrieval import search
-    config = json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v2/retrieval.json').read_text())
+    config = json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json').read_text())  # BM25
     result = search(store, 'structuring threshold', version, store.save_configuration(config))
     assert result['status'] == 'matched' and result['hits']
     assert result['hits'][0]['passage']['document']['reviewed_by'] is None

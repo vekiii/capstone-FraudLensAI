@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import struct
 from datetime import datetime
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from fraudlens.investigation.store import InvestigationRepository
 
 CHUNKER = {'version': 1, 'normalization': 'CRLF-to-LF; no trim; reject BOM/bare CR',
            'maximum_characters': 2400, 'maximum_passages': 200, 'section_boundaries': True}
+
+
+_INDEX_CACHE = {}
 
 
 class KnowledgeUnavailable(ValueError):
@@ -233,7 +237,13 @@ class KnowledgeStore:
             db.execute('CREATE TABLE IF NOT EXISTS documents(corpus_version TEXT REFERENCES corpus_versions,doc_id TEXT,content TEXT NOT NULL,PRIMARY KEY(corpus_version,doc_id))')
             db.execute('CREATE TABLE IF NOT EXISTS passages(passage_id TEXT PRIMARY KEY,corpus_version TEXT REFERENCES corpus_versions,content TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS retrieval_configs(retrieval_version TEXT PRIMARY KEY,content TEXT NOT NULL)')
-            for table in ('corpus_versions', 'documents', 'passages', 'retrieval_configs'):
+            db.execute('CREATE TABLE IF NOT EXISTS embedding_indexes(index_version TEXT PRIMARY KEY,'
+                       'corpus_version TEXT REFERENCES corpus_versions,content TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS passage_embeddings(index_version TEXT REFERENCES embedding_indexes,'
+                       'ordinal INTEGER NOT NULL,passage_id TEXT NOT NULL,vector BLOB NOT NULL,'
+                       'PRIMARY KEY(index_version,ordinal))')
+            for table in ('corpus_versions', 'documents', 'passages', 'retrieval_configs',
+                          'embedding_indexes', 'passage_embeddings'):
                 for action in ('UPDATE', 'DELETE'):
                     db.execute(f'CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action} BEFORE {action} ON {table} '
                                "BEGIN SELECT RAISE(ABORT, 'Immutable knowledge'); END")
@@ -292,6 +302,51 @@ class KnowledgeStore:
             raise KnowledgeUnavailable('Retrieval configuration unavailable')
         return json.loads(row[0])
 
+
+    def has_embedding_index(self, index_version):
+        validate('Digest', index_version)
+        with self.repository.connection() as db:
+            return db.execute('SELECT 1 FROM embedding_indexes WHERE index_version=?',
+                              (index_version,)).fetchone() is not None
+
+    def save_embedding_index(self, index_version, meta, passage_ids, vectors):
+        """Store one little-endian float32 vector per passage, in corpus passage order."""
+        validate('Digest', index_version)
+        corpus = self.corpus(meta['corpus_version'])
+        if passage_ids != [p['passage_id'] for p in corpus['passages']] or len(vectors) != len(passage_ids):
+            raise ValueError('Embedding index does not match the corpus')
+        dimensions = meta['embedding']['dimensions']
+        with self.repository.transaction() as db:
+            if db.execute('SELECT 1 FROM embedding_indexes WHERE index_version=?', (index_version,)).fetchone():
+                return index_version
+            db.execute('INSERT INTO embedding_indexes VALUES (?,?,?)',
+                       (index_version, meta['corpus_version'], canonical(meta).decode()))
+            for ordinal, (passage_id, vector) in enumerate(zip(passage_ids, vectors)):
+                if len(vector) != dimensions:
+                    raise ValueError('Embedding dimension mismatch')
+                db.execute('INSERT INTO passage_embeddings VALUES (?,?,?,?)',
+                           (index_version, ordinal, passage_id, struct.pack(f'<{dimensions}f', *vector)))
+        return index_version
+
+    def embedding_index(self, index_version):
+        """Return (passage_ids, float32 matrix) for an index; cached, since indexes never change."""
+        validate('Digest', index_version)
+        key = (str(self.repository.path), index_version)
+        if key not in _INDEX_CACHE:
+            import numpy
+            with self.repository.connection() as db:
+                meta = db.execute('SELECT content FROM embedding_indexes WHERE index_version=?',
+                                  (index_version,)).fetchone()
+                if meta is None:
+                    raise KnowledgeUnavailable('Embedding index not prepared')
+                rows = db.execute('SELECT passage_id, vector FROM passage_embeddings WHERE index_version=? '
+                                  'ORDER BY ordinal', (index_version,)).fetchall()
+            dimensions = json.loads(meta[0])['embedding']['dimensions']
+            matrix = numpy.frombuffer(b''.join(row[1] for row in rows), dtype='<f4').reshape(len(rows), dimensions)
+            if len(rows) != json.loads(meta[0])['count']:
+                raise KnowledgeUnavailable('Embedding index incomplete')
+            _INDEX_CACHE[key] = ([row[0] for row in rows], matrix)
+        return _INDEX_CACHE[key]
 
     def latest(self, kind):
         if kind not in ('corpus', 'retrieval'):

@@ -1,3 +1,19 @@
+## Hibridna pretraga nad v2 — 4. decembar 2026.
+
+Pretraga nad korpusom v2 je hibridna: BM25 i lokalni embedding model
+Qwen3-Embedding-0.6B (Apache-2.0, pinovana revizija, CPU) spojeni preko RRF-a, K=5.
+Vektori su u istom SQLite store-u (`embedding_indexes`, `passage_embeddings`), a
+pretraga je tačna kosinusna sličnost. Limit ulaza za provider je 100.000 B.
+Store aplikacije je pripremljen (indeks `6201e6d1…`, 1.353 s). API vraća hibridne
+rezultate, a fixture istraga sa test providerom stiže do `ready_for_review`.
+Testovi: hibrid 24, v2 integracija 2, pravi model 6 (opt-in), backend 1.473 prošlo
+uz iste stare padove. [Dokaz](evidence/tasks/rag-hybrid-retrieval-2026-12-04.md),
+[odluka](docs/decisions/rag-hybrid-retrieval.md).
+
+Otvoreno: pragovi su postavljeni na 30 probnih upita, a ne na evaluaciji. Sledeći
+korak je v2 evaluacioni skup (očekivani dokument i odeljak po pitanju) i merenje
+Recall@5/MRR za BM25, vektorsku i hibridnu pretragu, pa poređenje sa Granite R2.
+
 ## Aplikacija koristi korpus v2 — 3. decembar 2026.
 
 Tim je ukinuo ulogu recenzenta ([odluka](docs/decisions/rag-corpus-v2.md)). Polja
