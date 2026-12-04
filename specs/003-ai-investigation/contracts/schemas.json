@@ -1227,7 +1227,8 @@
           "type": "string",
           "enum": [
             "test",
-            "openai"
+            "openai",
+            "google"
           ]
         },
         "requested_model": {

@@ -1,0 +1,357 @@
+"""Gemini generateContent over mocked HTTP only: request shape, tools, continuation, errors.
+
+The request and response field names follow the v1beta discovery document
+(revision 20261203). No real key or network is used.
+"""
+import asyncio
+import json
+
+import httpx2
+import pytest
+
+from fraudlens.investigation.context import CaseContextReader, outbound_context
+from fraudlens.investigation.models import SCHEMA, canonical
+from fraudlens.investigation.provider import ProviderError, compile_report_schema
+from fraudlens.investigation.provider_google import GoogleProvider, gemini_schema
+from fraudlens.investigation.tools import definitions
+
+KEY = 'TEST-KEY-NOT-REAL'
+MODEL = 'gemini-test-flash'
+URL = f'https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent'
+LIMITS = dict(request_timeout=1, max_input_bytes=100000, max_output_tokens=4096, max_response_bytes=2097152)
+RESULT = dict(status='completed', evidence=[], returned_count=0, eligible_count=0, truncated=False)
+
+
+def messages():
+    return [dict(type='context', data=outbound_context(
+        CaseContextReader().resolve('CASE-001', 'fixture', None), 'inv_' + 'a' * 32))]
+
+
+def reply(parts, finish='STOP', **extra):
+    return dict(candidates=[dict(content=dict(role='model', parts=parts), finishReason=finish, index=0)],
+                modelVersion='gemini-test-flash-001', responseId='resp-1',
+                usageMetadata=dict(promptTokenCount=10, candidatesTokenCount=5, totalTokenCount=15), **extra)
+
+
+def draft_text():
+    return json.dumps(dict(outcome='needs_information', summary=[], observed_facts=[], indicators=[],
+                           procedures=[], missing_information=[], limitations=[], hypotheses=[], citations=[]))
+
+
+def run(handler, steps, limits=None):
+    """steps: list of conversation lists; returns the turns."""
+    async def main():
+        provider = GoogleProvider(KEY, MODEL, prompt='SYSTEM PROMPT', transport=httpx2.MockTransport(handler))
+        try:
+            return [await provider.next_turn(step, definitions(), SCHEMA['$defs']['ReportDraft'], limits or LIMITS)
+                    for step in steps]
+        finally:
+            await provider.aclose()
+    return asyncio.run(main())
+
+
+def test_request_shape_and_draft():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx2.Response(200, json=reply([dict(text=draft_text())]))
+
+    [turn] = run(handler, [messages()])
+    request = seen[0]
+    body = json.loads(request.content)
+    assert str(request.url) == URL and request.method == 'POST'
+    assert request.headers['x-goog-api-key'] == KEY and KEY.encode() not in request.content
+    assert request.headers['accept-encoding'] == 'identity'
+    assert body['systemInstruction'] == {'parts': [{'text': 'SYSTEM PROMPT'}]}
+    assert body['contents'] == [{'role': 'user', 'parts': [{'text': canonical(messages()[0]['data']).decode()}]}]
+    declarations = body['tools'][0]['functionDeclarations']
+    assert [d['name'] for d in declarations] == [t['name'] for t in definitions()]
+    assert all(d['parametersJsonSchema'] == t['parameters'] for d, t in zip(declarations, definitions()))
+    assert body['toolConfig'] == {'functionCallingConfig': {'mode': 'AUTO'}}
+    config = body['generationConfig']
+    assert config['maxOutputTokens'] == 4096 and config['responseMimeType'] == 'application/json'
+    assert config['responseJsonSchema'] == gemini_schema()
+    assert body['store'] is False
+    assert turn.kind == 'draft' and turn.draft == json.loads(draft_text())
+    assert (turn.returned_model, turn.request_id) == ('gemini-test-flash-001', 'resp-1')
+    assert turn.usage['totalTokenCount'] == 15
+
+
+def test_gemini_schema_inlines_references_and_drops_regex_only():
+    schema = gemini_schema()
+    text = json.dumps(schema)
+    assert '$ref' not in text and '$defs' not in text and '"pattern"' not in text
+    original = compile_report_schema()
+    assert schema['required'] == original['required'] and schema['properties'].keys() == original['properties'].keys()
+    claim = schema['properties']['summary']['items']
+    assert claim['additionalProperties'] is False and 'maxLength' in json.dumps(claim)
+
+
+def test_tool_round_trip_keeps_model_content_and_thought_signature():
+    seen = []
+    first = [dict(functionCall=dict(id='fc-1', name='get_case_facts', args={}), thoughtSignature='SIG-1'),
+             dict(functionCall=dict(id='fc-2', name='get_account_history', args={'account_side': 'sender'}))]
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=reply(first if len(seen) == 1 else [dict(text=draft_text())]))
+
+    conversation = messages()
+    later = conversation + [dict(type='tool_call', call_id='fc-1', name='get_case_facts', arguments={}),
+                            dict(type='tool_call', call_id='fc-2', name='get_account_history',
+                                 arguments={'account_side': 'sender'}),
+                            dict(type='tool_result', call_id='fc-1', result=RESULT),
+                            dict(type='tool_result', call_id='fc-2', result=RESULT)]
+    tools, draft = run(handler, [conversation, later])
+    assert tools.kind == 'tools'
+    assert tools.calls == ({'call_id': 'fc-1', 'name': 'get_case_facts', 'arguments': {}},
+                           {'call_id': 'fc-2', 'name': 'get_account_history', 'arguments': {'account_side': 'sender'}})
+    contents = seen[1]['contents']
+    assert contents[1] == {'role': 'model', 'parts': first}  # verbatim, signature included
+    assert contents[2] == {'role': 'user', 'parts': [
+        {'functionResponse': {'id': 'fc-1', 'name': 'get_case_facts', 'response': RESULT}},
+        {'functionResponse': {'id': 'fc-2', 'name': 'get_account_history', 'response': RESULT}}]}
+    assert len(contents) == 3 and draft.kind == 'draft'
+
+
+def test_function_call_without_id_gets_a_local_id_that_is_not_sent_back():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        parts = [dict(functionCall=dict(name='get_case_facts', args={}))] if len(seen) == 1 else [dict(text=draft_text())]
+        return httpx2.Response(200, json=reply(parts))
+
+    conversation = messages()
+
+    async def main():
+        provider = GoogleProvider(KEY, MODEL, transport=httpx2.MockTransport(handler))
+        try:
+            first = await provider.next_turn(conversation, definitions(), {}, LIMITS)
+            call = first.calls[0]
+            assert call['call_id'].startswith('gemini_call_')
+            follow = conversation + [dict(type='tool_call', **call),
+                                     dict(type='tool_result', call_id=call['call_id'], result=RESULT)]
+            await provider.next_turn(follow, definitions(), {}, LIMITS)
+        finally:
+            await provider.aclose()
+    asyncio.run(main())
+    assert seen[1]['contents'][2] == {'role': 'user', 'parts': [
+        {'functionResponse': {'name': 'get_case_facts', 'response': RESULT}}]}
+
+
+@pytest.mark.parametrize('choice,expected', [
+    ('none', {'mode': 'NONE'}),
+    ({'type': 'function', 'name': 'get_case_facts'}, {'mode': 'ANY', 'allowedFunctionNames': ['get_case_facts']}),
+])
+def test_tool_choice_mapping(choice, expected):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=reply([dict(text=draft_text())]))
+
+    run(handler, [messages()], dict(LIMITS, tool_choice=choice))
+    assert seen[0]['toolConfig'] == {'functionCallingConfig': expected}
+
+
+def test_repair_instruction_is_a_user_turn():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=reply([dict(text=draft_text())]))
+
+    conversation = messages() + [dict(type='repair', code='output_invalid')]
+    run(handler, [conversation])
+    assert seen[0]['contents'][1]['role'] == 'user'
+    assert seen[0]['contents'][1]['parts'][0]['text'].startswith('Repair the draft: output_invalid.')
+
+
+@pytest.mark.parametrize('payload,kind', [
+    (reply([dict(text='{"partial')], finish='MAX_TOKENS'), 'incomplete'),
+    (reply([], finish='SAFETY'), 'refusal'),
+    (dict(promptFeedback=dict(blockReason='PROHIBITED_CONTENT'), modelVersion='m', responseId='r'), 'refusal'),
+])
+def test_finish_reasons(payload, kind):
+    [turn] = run(lambda request: httpx2.Response(200, json=payload), [messages()])
+    assert turn.kind == kind
+
+
+def test_malformed_function_call_and_unparseable_text():
+    with pytest.raises(ProviderError, match='output_invalid'):
+        run(lambda request: httpx2.Response(200, json=reply([], finish='MALFORMED_FUNCTION_CALL')), [messages()])
+    [turn] = run(lambda request: httpx2.Response(200, json=reply([dict(text='not json')])), [messages()])
+    assert turn.kind == 'draft' and turn.draft == {}  # the local validator rejects; one repair may follow
+
+
+def error(status, code, message='PRIVATE-CANARY', details=()):
+    return httpx2.Response(status, json={'error': {'code': status, 'status': code, 'message': message,
+                                                   'details': list(details)}})
+
+
+RETRY = {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '1.5s'}
+DAILY = {'@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+         'violations': [{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}
+
+
+@pytest.mark.parametrize('response,code,retryable,retry_after,reason', [
+    (error(429, 'RESOURCE_EXHAUSTED', details=[RETRY]), 'provider_failure', True, 1.5, 'rate_limit'),
+    (error(429, 'RESOURCE_EXHAUSTED', details=[DAILY, RETRY]), 'provider_failure', False, 1.5, 'quota_exhausted'),
+    (error(403, 'PERMISSION_DENIED'), 'provider_access', False, 0, 'http_error'),
+    (error(400, 'FAILED_PRECONDITION'), 'provider_access', False, 0, 'http_error'),
+    (error(404, 'NOT_FOUND'), 'unsupported_capability', False, 0, 'http_error'),
+    (error(400, 'INVALID_ARGUMENT'), 'unsupported_capability', False, 0, 'http_error'),
+    (error(503, 'UNAVAILABLE'), 'provider_failure', True, 0, 'http_error'),
+])
+def test_http_errors(response, code, retryable, retry_after, reason):
+    with pytest.raises(ProviderError) as caught:
+        run(lambda request: response, [messages()])
+    assert (caught.value.code, caught.value.retryable, caught.value.retry_after) == (code, retryable, retry_after)
+    assert caught.value.diagnostic['reason'] == reason
+    assert caught.value.diagnostic['http_status'] == response.status_code
+    assert 'PRIVATE-CANARY' not in str(caught.value) and 'PRIVATE-CANARY' not in json.dumps(caught.value.diagnostic)
+
+
+def test_oversized_input_never_reaches_transport():
+    def handler(request):
+        pytest.fail('oversized request must not be sent')
+    with pytest.raises(ProviderError, match='budget_exhausted'):
+        run(handler, [messages()], dict(LIMITS, max_input_bytes=1000))
+
+
+def test_oversized_response_is_incomplete():
+    big = reply([dict(text='x' * 5000)])
+    with pytest.raises(ProviderError, match='provider_incomplete'):
+        run(lambda request: httpx2.Response(200, json=big), [messages()], dict(LIMITS, max_response_bytes=1000))
+
+
+@pytest.mark.parametrize('key,model', [('', MODEL), (KEY, ''), (KEY, 'models/../secret'), (KEY, 'x' * 201)])
+def test_rejects_missing_key_or_invalid_model(key, model):
+    with pytest.raises(ProviderError):
+        GoogleProvider(key, model)
+
+
+# ------------------------------------------------------------- settings and workflow
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for name in ('INVESTIGATION_PROVIDER', 'GEMINI_API_KEY', 'GEMINI_MODEL', 'OPENAI_API_KEY', 'OPENAI_MODEL',
+                 'INVESTIGATION_MAX_OUTPUT_TOKENS', 'INVESTIGATION_REQUEST_TIMEOUT_SECONDS'):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_settings_read_gemini_variables_and_hide_the_key(clean_env):
+    from fraudlens.investigation.settings import load_settings
+    clean_env.setenv('INVESTIGATION_PROVIDER', 'google')
+    clean_env.setenv('GEMINI_API_KEY', KEY)
+    clean_env.setenv('GEMINI_MODEL', MODEL)
+    clean_env.setenv('INVESTIGATION_MAX_OUTPUT_TOKENS', '8192')
+    clean_env.setenv('INVESTIGATION_REQUEST_TIMEOUT_SECONDS', '60')
+    settings = load_settings()
+    assert settings.provider == 'google' and settings.google_model.get_secret_value() == MODEL
+    assert settings.google_api_key.get_secret_value() == KEY and KEY not in repr(settings)
+    assert (settings.max_output_tokens, settings.request_timeout_seconds) == (8192, 60)
+
+
+@pytest.mark.parametrize('values', [
+    dict(provider='google', google_api_key=KEY),                                     # no model
+    dict(provider='google', google_api_key=KEY, google_model=MODEL, report_parallel_tools=True),
+    dict(provider='google', google_api_key=KEY, google_model=MODEL, semantic_retrieval=True),
+    dict(provider='openai', model='m', max_output_tokens=8192),                       # unchanged OpenAI rule
+])
+def test_invalid_google_settings(values):
+    from fraudlens.investigation.settings import InvestigationSettings
+    with pytest.raises(ValueError):
+        InvestigationSettings(**values)
+
+
+def test_workflow_builds_the_google_provider_from_the_binding():
+    from fraudlens.investigation.settings import InvestigationSettings
+    from fraudlens.investigation.workflow import InvestigationService
+    service = object.__new__(InvestigationService)
+    service.settings = InvestigationSettings(provider='google', google_api_key=KEY, google_model=MODEL)
+    provider = service._provider(dict(provider_mode='google', requested_model=MODEL, prompt='P',
+                                      limits=dict(request_timeout_seconds=60, max_output_tokens=8192)))
+    assert isinstance(provider, GoogleProvider) and provider.model == MODEL and provider.prompt == 'P'
+    assert (provider.request_timeout_cap, provider.output_token_cap) == (60, 8192)
+    asyncio.run(provider.aclose())
+
+
+def test_investigation_reaches_review_with_gemini_shaped_responses(tmp_path, knowledge_factory):
+    from uuid import uuid4
+
+    from fraudlens.investigation.knowledge import KnowledgeStore
+    from fraudlens.investigation.models import ROOT
+    from fraudlens.investigation.provider import scripted_draft
+    from fraudlens.investigation.settings import InvestigationSettings
+    from fraudlens.investigation.workflow import InvestigationService
+    knowledge = KnowledgeStore(tmp_path / 'runtime.sqlite')
+    knowledge.publish(knowledge_factory('missing evidence money'))
+    knowledge.save_configuration(json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json')
+                                            .read_text()))
+    calls = [('get_case_facts', {}), ('get_account_history', {'account_side': 'sender'}),
+             ('search_procedures', {'query': 'missing evidence'})]
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        if len(seen) <= len(calls):
+            name, args = calls[len(seen) - 1]
+            return httpx2.Response(200, json=reply([dict(functionCall=dict(id=f'fc-{len(seen)}', name=name, args=args),
+                                                          thoughtSignature=f'SIG-{len(seen)}')]))
+        conversation = [dict(type='tool_result', result=part['functionResponse']['response'])
+                        for content in body['contents'] for part in content['parts'] if 'functionResponse' in part]
+        return httpx2.Response(200, json=reply([dict(text=json.dumps(scripted_draft(conversation, 'grounded')))]))
+
+    settings = InvestigationSettings(provider='google', google_api_key=KEY, google_model=MODEL)
+    service = InvestigationService(knowledge.repository, knowledge, settings)
+    bindings = []
+
+    def factory(binding):
+        bindings.append(binding)
+        return GoogleProvider(KEY, binding['requested_model'], prompt=binding['prompt'],
+                              transport=httpx2.MockTransport(handler))
+    service.provider_factory = factory
+    context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+    created = service.create(dict(case_id=context['case_id'], source_mode='fixture',
+                                  snapshot_ref=context['snapshot_ref']), 'local-analyst', str(uuid4()))
+    done = asyncio.run(service.work_once())
+    assert done['state'] == 'ready_for_review', done.get('failure')
+    assert done['provider_mode'] == 'google' and done['requested_model'] == MODEL
+    assert done['returned_model'] == 'gemini-test-flash-001' and done['budget']['provider_requests'] == 4
+    assert bindings[0]['provider_mode'] == 'google' and created['attempt_id'] == done['attempt_id']
+    # every later request carries the earlier model turns verbatim, signatures included
+    assert [p.get('thoughtSignature') for c in seen[-1]['contents'] if c['role'] == 'model'
+            for p in c['parts']] == ['SIG-1', 'SIG-2', 'SIG-3']
+
+
+def test_synthetic_probe_with_google(clean_env):
+    from fraudlens.investigation.provider import probe_provider, scripted_draft
+    from fraudlens.investigation.settings import InvestigationSettings
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        if len(seen) == 1:
+            assert body['toolConfig'] == {'functionCallingConfig': {'mode': 'ANY',
+                                                                    'allowedFunctionNames': ['get_case_facts']}}
+            return httpx2.Response(200, json=reply([dict(functionCall=dict(id='p1', name='get_case_facts', args={}))]))
+        assert body['toolConfig'] == {'functionCallingConfig': {'mode': 'NONE'}}
+        return httpx2.Response(200, json=reply([dict(text=json.dumps(scripted_draft([], 'needs_information')))]))
+
+    settings = InvestigationSettings(provider='google', google_api_key=KEY, google_model=MODEL)
+    result = asyncio.run(probe_provider(settings, transport=httpx2.MockTransport(handler)))
+    assert result['status'] == 'capability_probe_passed' and result['requested_model'] == MODEL
+    assert len(seen) == 2
+
+
+def test_cli_probe_needs_a_real_provider(clean_env, capsys):
+    from fraudlens.investigation.cli import main
+    clean_env.setenv('INVESTIGATION_PROVIDER', 'test')
+    assert main(['probe-provider', '--synthetic-only']) == 2
+    assert 'unavailable' in capsys.readouterr().out

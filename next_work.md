@@ -1,3 +1,17 @@
+## Google Gemini kao provider za izveštaje — 4. decembar 2026.
+
+`INVESTIGATION_PROVIDER=google` piše izveštaje Gemini modelom preko `generateContent`
+REST API-ja, sa besplatnim ključem iz Google AI Studio (`GEMINI_API_KEY`,
+`GEMINI_MODEL`, predlog `gemini-3.8-flash`). Provider ima ista ograničenja kao
+OpenAI, a ugovor `RunView.provider_mode` dobija `google`. Testovi: Google 33
+(lažni HTTP), backend 1.518 prošlo uz iste stare padove, web 301. Živa provera nije
+urađena jer na ovoj mašini nema ključa. Besplatni nivo je samo za sintetičke podatke.
+[Dokaz](evidence/tasks/report-provider-google-2026-12-04.md),
+[odluka](docs/decisions/report-provider-google.md).
+
+Sledeći korak: Vedran dodaje Gemini ključ u `.env` i pokreće
+`cli probe-provider --synthetic-only`, pa jednu fixture istragu sa pravim modelom.
+
 ## Held-out i prag bez lažnog no_match — 4. decembar 2026.
 
 Qwen3 sa pragom 0,55 promašio je po jedno pitanje sa odgovorom na razvojnom i na

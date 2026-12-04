@@ -18,7 +18,10 @@ PRIVATE = re.compile(r'label|laundering|isfraud|reference.answer|source.path|sou
 QUOTA_CODES = frozenset({'insufficient_quota', 'credit_balance_exhausted',
     'organization_usage_limit_exceeded', 'organization_spend_limit_exceeded',
     'project_spend_limit_exceeded', 'usage_limit_exceeded'})
-PROVIDER_CODES = QUOTA_CODES | {'rate_limit_exceeded', 'slow_down', 'server_is_overloaded', 'server_overloaded'}
+PROVIDER_CODES = QUOTA_CODES | {'rate_limit_exceeded', 'slow_down', 'server_is_overloaded', 'server_overloaded',
+                                # Gemini API status names (lower-cased)
+                                'resource_exhausted', 'unavailable', 'permission_denied', 'failed_precondition',
+                                'invalid_argument', 'not_found', 'internal', 'deadline_exceeded'}
 DIAGNOSTIC_REASONS = frozenset({'request_timeout', 'attempt_timeout', 'connection_error',
                                'rate_limit', 'quota_exhausted', 'http_error'})
 
@@ -512,9 +515,17 @@ async def probe_provider(settings, transport=None):
     """Opt-in synthetic capability check; never opens case/context/evaluation files."""
     if settings.max_provider_requests < 2:
         raise ProviderError('budget_exhausted')
-    provider = OpenAIProvider(settings.api_key.get_secret_value(), settings.model.get_secret_value(),
-        prompt='Synthetic capability probe only. Call get_case_facts, then return a needs_information report with no claims and a limitation. No real case exists.',
-        transport=transport)
+    prompt = ('Synthetic capability probe only. Call get_case_facts, then return a needs_information report '
+              'with no claims and a limitation. No real case exists.')
+    if settings.provider == 'google':
+        from fraudlens.investigation.provider_google import GoogleProvider
+        requested = settings.google_model.get_secret_value()
+        provider = GoogleProvider(settings.google_api_key.get_secret_value(), requested, prompt=prompt,
+                                  transport=transport,
+                                  output_token_cap=8192 if settings.max_output_tokens > 4096 else 4096)
+    else:
+        requested = settings.model.get_secret_value()
+        provider = OpenAIProvider(settings.api_key.get_secret_value(), requested, prompt=prompt, transport=transport)
     sample = dict(source_mode='fixture', notice='Synthetic diagnostic; no case data.',
         context_revision='0' * 64, case_id='CASE-000',
         transaction=dict(transaction_id='TX-000',occurred_at='2026-01-01T00:00:00Z',
@@ -543,7 +554,7 @@ async def probe_provider(settings, transport=None):
             draft = validate('ReportDraft', second.draft)
             if draft['outcome'] != 'needs_information' or draft['observed_facts'] or draft['citations']:
                 raise ProviderError('unsupported_capability')
-            return dict(status='capability_probe_passed',requested_model=settings.model.get_secret_value(),
+            return dict(status='capability_probe_passed',requested_model=requested,
                 requests=[dict(request_id=t.request_id,returned_model=t.returned_model,usage=t.usage)
                           for t in (first,second)])
     except TimeoutError:

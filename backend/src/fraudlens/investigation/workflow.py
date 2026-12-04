@@ -105,6 +105,14 @@ class InvestigationService:
     def _provider(self, binding):
         if binding['provider_mode'] == 'test':
             return ScriptedProvider(binding.get('test_scenario', 'grounded'))
+        if binding['provider_mode'] == 'google':
+            from fraudlens.investigation.provider_google import GoogleProvider
+            limits = binding.get('limits', {})
+            timeout = limits.get('request_timeout_seconds', 30)
+            return GoogleProvider(self.settings.google_api_key.get_secret_value(), binding['requested_model'],
+                                  prompt=binding['prompt'],
+                                  request_timeout_cap=30 if timeout <= 30 else 45 if timeout <= 45 else 60,
+                                  output_token_cap=8192 if limits.get('max_output_tokens', 4096) > 4096 else 4096)
         from fraudlens.investigation.provider import OpenAIProvider
         cap_args = {'request_timeout_cap': 45} if (binding.get('semantic_profile') in ('v7', 'v8')
             and binding.get('limits', {}).get('request_timeout_seconds', 30) > 30) else {}
@@ -153,6 +161,8 @@ class InvestigationService:
         self.knowledge.configuration(retrieval)
         if self.settings.provider == 'openai' and not self.settings.api_key.get_secret_value():
             raise ValueError('provider_unavailable')
+        if self.settings.provider == 'google' and not self.settings.google_api_key.get_secret_value():
+            raise ValueError('provider_unavailable')
         from fraudlens.investigation.models import ROOT
         prompt_version = self.settings.report_prompt
         base_version = 'v6' if prompt_version == 'v7' else prompt_version
@@ -172,7 +182,9 @@ class InvestigationService:
         binding = dict(corpus_version=corpus, retrieval_version=retrieval, prompt=prompt,
                        prompt_version=digest(prompt), limits=limits, timestamp=instant(),
                        provider_mode=self.settings.provider, requested_model=(
-                           self.settings.model.get_secret_value() if self.settings.provider == 'openai' else None),
+                           self.settings.model.get_secret_value() if self.settings.provider == 'openai'
+                           else self.settings.google_model.get_secret_value() if self.settings.provider == 'google'
+                           else None),
                        test_scenario=getattr(self.settings, 'test_scenario', 'grounded'),
                        report_policy=HUMAN_AUTHORITY_POLICY)
         if self.sidecar_reader is not None:

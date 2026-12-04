@@ -124,7 +124,9 @@ def main(argv=None):
                 print('Explicit --synthetic-only required.')
                 return 2
             settings = load_settings()
-            if not settings.model.get_secret_value() or not settings.api_key.get_secret_value():
+            key, model = ((settings.google_api_key, settings.google_model) if settings.provider == 'google'
+                          else (settings.api_key, settings.model))
+            if not model.get_secret_value() or not key.get_secret_value():
                 print('Provider model/key configuration unavailable.')
                 return 2
             print(json.dumps(asyncio.run(probe_provider(settings))))

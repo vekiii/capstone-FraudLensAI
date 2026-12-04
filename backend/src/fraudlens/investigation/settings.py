@@ -24,7 +24,7 @@ class InvestigationSettings(BaseModel):
     report_strict_sections: bool = False
     report_reasoning_effort: Literal['low'] | None = None
     max_semantic_requests: int = Field(default=10, ge=1, le=30)
-    provider: Literal['test', 'openai'] = 'test'
+    provider: Literal['test', 'openai', 'google'] = 'test'
     test_scenario: Literal['grounded', 'needs_information', 'invalid_citation', 'refusal', 'incomplete'] = 'grounded'
     source: Literal['fixture', 'dataset'] = 'fixture'
     store: Path = ROOT / 'data/processed/investigations.sqlite'
@@ -40,6 +40,8 @@ class InvestigationSettings(BaseModel):
     analyst: str = Field(default='local-demo-analyst', min_length=1, max_length=80)
     api_key: SecretStr = Field(default_factory=lambda: SecretStr(''), repr=False, exclude=True)
     model: SecretStr = Field(default_factory=lambda: SecretStr(''), repr=False, exclude=True)
+    google_api_key: SecretStr = Field(default_factory=lambda: SecretStr(''), repr=False, exclude=True)
+    google_model: SecretStr = Field(default_factory=lambda: SecretStr(''), repr=False, exclude=True)
     max_provider_requests: int = Field(default=8, ge=1, le=8)
     max_tool_calls: int = Field(default=12, ge=1, le=12)
     total_timeout_seconds: int = Field(default=120, ge=1, le=120)
@@ -68,12 +70,19 @@ class InvestigationSettings(BaseModel):
 
     @model_validator(mode='after')
     def explicit_model(self):
-        if (self.max_output_tokens > 4096 or self.request_timeout_seconds > 45
+        if self.provider == 'google':
+            # Gemini thinking models spend output tokens on reasoning, so 8192 tokens and
+            # 60 s are allowed; the OpenAI-specific report profiles are not.
+            if self.report_reasoning_effort is not None or self.report_parallel_tools or self.report_strict_sections:
+                raise ValueError('Report profile flags are OpenAI-only')
+            if not self.google_model.get_secret_value().strip():
+                raise ValueError('Google provider requires an explicit GEMINI_MODEL')
+        elif (self.max_output_tokens > 4096 or self.request_timeout_seconds > 45
                 or self.report_reasoning_effort is not None or self.report_parallel_tools
                 or self.report_strict_sections) and (self.report_prompt not in ('v6', 'v7') or
                 self.provider != 'openai' or not self.semantic_retrieval or self.semantic_profile != 'v8'):
             raise ValueError('Extended generation settings require explicit OpenAI semanticv8/reportv6 or reportv7')
-        if self.request_timeout_seconds > 30 and (
+        if self.provider != 'google' and self.request_timeout_seconds > 30 and (
                 not self.semantic_retrieval or self.semantic_profile not in ('v7', 'v8') or self.provider != 'openai'):
             raise ValueError('Request limits above30 require an explicit OpenAI semantic v7/v8 profile')
         if ((self.dataset_history_index is None) != (self.dataset_history_index_sha256 is None)
@@ -104,6 +113,8 @@ def load_settings() -> InvestigationSettings:
         variable = {
             'api_key': 'OPENAI_API_KEY',
             'model': 'OPENAI_MODEL',
+            'google_api_key': 'GEMINI_API_KEY',
+            'google_model': 'GEMINI_MODEL',
             'model_case_bridge_manifest_sha256': 'MODEL_CASE_BRIDGE_MANIFEST_SHA256',
         }.get(name, 'INVESTIGATION_' + name.upper())
         if variable in environment:

@@ -1,0 +1,259 @@
+"""Google Gemini report provider over the generateContent REST API (v1beta).
+
+Field names follow the API discovery document (revision 20261203). The provider keeps
+the same boundary as the OpenAI one: the projected conversation, the shared byte
+budget, a bounded response, no hidden retries and no SDK. The free tier of the Gemini
+API is meant for synthetic data only: Google states that free-tier content is used to
+improve its products.
+
+- Tools become ``functionDeclarations`` with ``parametersJsonSchema``.
+- The report schema is sent as ``responseJsonSchema`` (references inlined, regex patterns
+  dropped); the unchanged local validator still checks the full schema.
+- The model's content is kept verbatim in the history, including ``thoughtSignature``,
+  which thinking models require on the next request.
+- 429 errors carry ``RetryInfo``; a per-day quota is not retryable.
+"""
+import asyncio
+import copy
+import json
+import re
+
+from fraudlens.investigation.models import canonical
+from fraudlens.investigation.provider import (
+    ProviderError,
+    Turn,
+    _bounded_transport,
+    compile_report_schema,
+    project_conversation,
+)
+from fraudlens.investigation.repair import REPAIR_HINTS
+from fraudlens.investigation.settings import MAX_PROVIDER_INPUT_BYTES
+
+ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+MODEL_ID = re.compile(r'[a-z0-9][a-z0-9.\-]{0,199}')
+REFUSALS = frozenset({'SAFETY', 'RECITATION', 'LANGUAGE', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'})
+INVALID_OUTPUT = frozenset({'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'TOO_MANY_TOOL_CALLS',
+                            'MALFORMED_RESPONSE'})
+
+
+def gemini_schema(*, require_case_sections=False):
+    """The provider report schema without $ref/$defs and regex patterns."""
+    schema = compile_report_schema(require_case_sections=require_case_sections)
+    definitions = schema.pop('$defs')
+
+    def inline(node):
+        if isinstance(node, list):
+            return [inline(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if '$ref' in node:
+            return inline(copy.deepcopy(definitions[node['$ref'].rsplit('/', 1)[-1]]))
+        return {key: inline(value) for key, value in node.items() if key != 'pattern'}
+    return inline(schema)
+
+
+def function_declarations(tools):
+    return [dict(name=tool['name'], description=tool['description'], parametersJsonSchema=tool['parameters'])
+            for tool in tools]
+
+
+def _retry_delay(value):
+    match = re.fullmatch(r'(\d+(?:\.\d+)?)s', value) if isinstance(value, str) else None
+    return float(match.group(1)) if match else 0
+
+
+def _http_error(status, body):
+    """Map a Gemini error response to a ProviderError without copying its message."""
+    try:
+        error = json.loads(body)['error']
+        name = error.get('status') if isinstance(error.get('status'), str) else None
+        details = [d for d in error.get('details') or [] if isinstance(d, dict)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        name, details = None, []
+    delay = next((_retry_delay(d.get('retryDelay')) for d in details
+                  if str(d.get('@type', '')).endswith('google.rpc.RetryInfo')), 0)
+    daily = any('PerDay' in str(violation.get('quotaId', ''))
+                for d in details if str(d.get('@type', '')).endswith('google.rpc.QuotaFailure')
+                for violation in d.get('violations') or [] if isinstance(violation, dict))
+    provider_code = name.lower() if name else None
+    if status == 429:
+        return ProviderError('provider_failure', retryable=not daily, retry_after=delay, diagnostic=dict(
+            reason='quota_exhausted' if daily else 'rate_limit', http_status=status, provider_code=provider_code))
+    diagnostic = dict(reason='http_error', http_status=status, provider_code=provider_code)
+    if status in (401, 403) or name == 'FAILED_PRECONDITION':
+        return ProviderError('provider_access', diagnostic=diagnostic)
+    if status in (400, 404, 422):
+        return ProviderError('unsupported_capability', diagnostic=diagnostic)
+    return ProviderError('provider_failure', retryable=status >= 500, retry_after=delay, diagnostic=diagnostic)
+
+
+class GoogleProvider:
+    def __init__(self, api_key, model, prompt='', transport=None, *, request_timeout_cap=30, output_token_cap=4096):
+        import httpx2
+        if type(request_timeout_cap) is not int or request_timeout_cap not in (30, 45, 60):
+            raise ProviderError('unsupported_capability')
+        if type(output_token_cap) is not int or output_token_cap not in (4096, 8192):
+            raise ProviderError('unsupported_capability')
+        if not isinstance(model, str) or not MODEL_ID.fullmatch(model):
+            raise ProviderError('unsupported_capability')
+        if not api_key:
+            raise ProviderError('provider_access')
+        self.model, self.prompt, self._key = model, prompt, api_key
+        self.request_timeout_cap, self.output_token_cap = request_timeout_cap, output_token_cap
+        self.transport = _bounded_transport(transport or httpx2.AsyncHTTPTransport())
+        self.client = httpx2.AsyncClient(transport=self.transport, trust_env=False, follow_redirects=False,
+                                         timeout=30)
+        self.history, self.seen, self.local_ids, self.counter = [], 0, set(), 0
+
+    def _contents(self, messages):
+        names = {item['call_id']: item['name'] for item in messages if item['type'] == 'tool_call'}
+        pending = copy.deepcopy(self.history)
+        for item in messages[self.seen:]:
+            if item['type'] == 'context':
+                pending.append(dict(role='user', parts=[dict(text=canonical(item['data']).decode())]))
+            elif item['type'] == 'tool_result':
+                if item['call_id'] not in names:
+                    raise ProviderError('provider_input_invalid')
+                response = dict(name=names[item['call_id']], response=item['result'])
+                if item['call_id'] not in self.local_ids:
+                    response = dict(id=item['call_id'], **response)
+                part = dict(functionResponse=response)
+                last = pending[-1] if pending else None
+                if last and last['role'] == 'user' and all('functionResponse' in p for p in last['parts']):
+                    last['parts'].append(part)  # parallel calls answer in one turn
+                else:
+                    pending.append(dict(role='user', parts=[part]))
+            elif item['type'] == 'repair':
+                instruction = 'Repair the draft: output_invalid. Use only supplied evidence.'
+                if 'reason' in item:
+                    instruction += ' ' + REPAIR_HINTS[item['reason']]
+                pending.append(dict(role='user', parts=[dict(text=instruction)]))
+            # tool_call items are already in the history as the model's own content
+        return pending
+
+    async def next_turn(self, conversation, tools, report_schema, remaining_limits):
+        import httpx2
+
+        from fraudlens.investigation.tools import definitions
+        messages = project_conversation(conversation)
+        if tools != definitions() or len(messages) < self.seen:
+            raise ProviderError('provider_input_invalid')
+        pending = self._contents(messages)
+        choice = remaining_limits.get('tool_choice', 'auto')
+        if choice == 'none':
+            calling = dict(mode='NONE')
+        elif isinstance(choice, dict) and choice.get('type') == 'function':
+            calling = dict(mode='ANY', allowedFunctionNames=[choice['name']])
+        else:
+            calling = dict(mode='AUTO')
+        payload = dict(contents=pending, tools=[dict(functionDeclarations=function_declarations(tools))],
+                       toolConfig=dict(functionCallingConfig=calling),
+                       generationConfig=dict(maxOutputTokens=remaining_limits['max_output_tokens'],
+                                             responseMimeType='application/json',
+                                             responseJsonSchema=gemini_schema()),
+                       store=False)
+        if self.prompt:
+            payload['systemInstruction'] = dict(parts=[dict(text=self.prompt)])
+        body = canonical(payload)
+        limit = min(MAX_PROVIDER_INPUT_BYTES, remaining_limits['max_input_bytes'])
+        timeout = min(self.request_timeout_cap, remaining_limits['request_timeout'])
+        if timeout <= 0 or not 1 <= remaining_limits['max_output_tokens'] <= self.output_token_cap or len(body) > limit:
+            raise ProviderError('budget_exhausted')
+        self.transport.limit = min(2097152, remaining_limits['max_response_bytes'])
+        self.transport.exceeded = False
+        self.transport.input_limit = limit
+        self.transport.input_exceeded = False
+        headers = {'x-goog-api-key': self._key, 'Content-Type': 'application/json', 'Accept-Encoding': 'identity'}
+        try:
+            async with asyncio.timeout(timeout):
+                async with self.client.stream('POST', ENDPOINT.format(model=self.model), content=body,
+                                              headers=headers, timeout=timeout) as raw:
+                    data = bytearray()
+                    async for chunk in raw.aiter_bytes():
+                        data.extend(chunk)
+                        if len(data) > self.transport.limit:
+                            raise ProviderError('provider_incomplete')
+                    status = raw.status_code
+        except ProviderError:
+            raise
+        except (TimeoutError, httpx2.TimeoutException):
+            raise ProviderError('provider_failure', retryable=True, outcome_unknown=True,
+                                diagnostic=dict(reason='request_timeout')) from None
+        except httpx2.HTTPError:
+            if self.transport.input_exceeded:
+                raise ProviderError('budget_exhausted') from None
+            if self.transport.exceeded:
+                raise ProviderError('provider_incomplete') from None
+            raise ProviderError('provider_failure', retryable=True, outcome_unknown=True,
+                                diagnostic=dict(reason='connection_error')) from None
+        if status != 200:
+            raise _http_error(status, bytes(data))
+        try:
+            response = json.loads(data)
+        except ValueError:
+            raise ProviderError('provider_incomplete') from None
+        return self._turn(response, pending, len(messages))
+
+    def _turn(self, response, pending, seen):
+        if not isinstance(response, dict):
+            raise ProviderError('provider_incomplete')
+        returned_model, usage = response.get('modelVersion'), response.get('usageMetadata')
+        if returned_model is not None and (not isinstance(returned_model, str) or not 1 <= len(returned_model) <= 200):
+            raise ProviderError('provider_incomplete')
+        if usage is not None and not isinstance(usage, dict):
+            raise ProviderError('provider_incomplete')
+        request_id = response.get('responseId') if isinstance(response.get('responseId'), str) else None
+        candidates = response.get('candidates')
+        feedback = response.get('promptFeedback')
+        if not candidates:
+            if isinstance(feedback, dict) and feedback.get('blockReason'):
+                self.history, self.seen = pending, seen
+                return Turn('refusal', returned_model=returned_model, request_id=request_id, usage=usage)
+            raise ProviderError('provider_incomplete')
+        candidate = candidates[0]
+        if not isinstance(candidate, dict):
+            raise ProviderError('provider_incomplete')
+        content = candidate.get('content') or {}
+        parts = content.get('parts') or [] if isinstance(content, dict) else None
+        if not isinstance(parts, list) or any(not isinstance(part, dict) for part in parts):
+            raise ProviderError('provider_incomplete')
+        finish = candidate.get('finishReason')
+        self.history = pending + ([dict(role='model', parts=copy.deepcopy(parts))] if parts else [])
+        self.seen = seen
+        meta = dict(private_items=tuple(copy.deepcopy(parts)), returned_model=returned_model,
+                    request_id=request_id, usage=usage)
+        if finish == 'MAX_TOKENS':
+            return Turn('incomplete', **meta)
+        if finish in REFUSALS:
+            return Turn('refusal', **meta)
+        if finish in INVALID_OUTPUT:
+            raise ProviderError('output_invalid')
+        if finish not in (None, 'STOP', 'FINISH_REASON_UNSPECIFIED'):
+            raise ProviderError('provider_failure')
+        calls, texts = [], []
+        for part in parts:
+            if 'functionCall' in part:
+                call = part['functionCall']
+                if not isinstance(call, dict) or not isinstance(call.get('name'), str):
+                    raise ProviderError('output_invalid')
+                arguments = call.get('args', {})
+                if not isinstance(arguments, dict):
+                    raise ProviderError('output_invalid')
+                call_id = call.get('id')
+                if not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
+                    self.counter += 1
+                    call_id = f'gemini_call_{self.counter}'
+                    self.local_ids.add(call_id)
+                calls.append(dict(call_id=call_id, name=call['name'], arguments=arguments))
+            elif isinstance(part.get('text'), str) and not part.get('thought'):
+                texts.append(part['text'])
+        if calls:
+            return Turn('tools', calls=tuple(calls), **meta)
+        try:
+            draft = json.loads(''.join(texts))
+        except (ValueError, TypeError):
+            draft = {}  # The local validator rejects; one application-owned repair may follow.
+        return Turn('draft', draft=draft, **meta)
+
+    async def aclose(self):
+        await self.client.aclose()

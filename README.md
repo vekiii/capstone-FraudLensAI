@@ -53,6 +53,16 @@ Prepare the local knowledge store with corpus v2 as described in [its README](da
 
 Follow the [Windows demo guide](evidence/tasks/capstone-evening-demo-guide.md) for the verified artifact package, hash checks, model-case bridge, contribution sidecar, provider configuration and worker. The guide also records the earlier manual run. For the integrated live configuration, use the [evaluation settings](evidence/tasks/feature-006-integrated-recheck-2026-11-24.md), including the optional report v7 profile. Keep the key and local artifacts outside version control.
 
+## Write reports with a free Google model
+
+Reports can use Gemini through a free Google AI Studio key instead of OpenAI. Add
+`INVESTIGATION_PROVIDER=google`, `GEMINI_API_KEY` and `GEMINI_MODEL` (for example
+`gemini-3.8-flash`) to `.env`, then run the synthetic probe:
+`uv run --locked --group investigation python -m fraudlens.investigation.cli probe-provider --synthetic-only`
+with `PYTHONPATH=backend/src`. The free tier is for synthetic data only, because Google
+uses free-tier content to improve its products. See the
+[decision record](docs/decisions/report-provider-google.md).
+
 ## Checks
 
 ```powershell

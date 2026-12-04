@@ -33,3 +33,6 @@ verbatim. Nothing was redacted. Execution and results:
 
 9. Held-out run (2026-12-04):
    > Uzmi Qwen3 sa pragom 0,55 i pokreni held-out. Ne smemo dozvoliti promasaje kada pretraga nije nasla nista. Slobodno povecaj negativne upite kako bi smo uniformisali evaluaciju.
+
+10. Report provider (2026-12-04):
+   > Ubaci besplatni Google model kao provider za izveštaje
