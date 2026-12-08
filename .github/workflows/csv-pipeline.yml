@@ -1,0 +1,61 @@
+name: CSV pipeline MVP
+
+on:
+  push:
+    branches: [main, feature/csv-mlops-pipeline]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  bounded-fixture-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked Python groups
+        run: uv sync --locked --all-groups
+
+      - name: Check generated and private data are not tracked
+        shell: bash
+        run: |
+          if git ls-files | grep -E '^(data/(raw|processed)/|.*/\.env$|\.env$|.*/(secrets?|credentials?)/)'; then
+            echo 'Private data or local secrets are tracked.' >&2
+            exit 1
+          fi
+          git check-ignore -q data/processed/.csv-pipeline-ci-output
+
+      - name: Lint pipeline code and tests
+        run: uv run --locked python -m ruff check backend/src/fraudlens/csv_pipeline backend/src/fraudlens/main.py backend/tests/csv_pipeline
+
+      - name: Test bounded CSV pipeline fixtures
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q
+
+      - name: Install locked frontend dependencies
+        run: npm ci --prefix web
+
+      - name: Test frontend
+        run: npm run test --prefix web -- --run
+
+      - name: Typecheck frontend
+        run: npm run typecheck --prefix web
+
+      - name: Build frontend
+        run: npm run build --prefix web
