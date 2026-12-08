@@ -1,0 +1,2 @@
+event_id,timestamp,sender_bank,sender_account,receiver_bank,receiver_account,amount_received,receiving_currency,amount_paid,payment_currency,payment_format
+"invalid-001,2024-01-01T00:00:00Z,BANK-A,ACCT-A,BANK-B,ACCT-B,1,USD,1,USD,TRANSFER

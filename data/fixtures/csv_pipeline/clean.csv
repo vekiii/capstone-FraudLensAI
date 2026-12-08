@@ -1,0 +1,4 @@
+event_id,timestamp,sender_bank,sender_account,receiver_bank,receiver_account,amount_received,receiving_currency,amount_paid,payment_currency,payment_format
+clean-001,2024-01-01T00:00:00Z,BANK-C,ACCT-01,BANK-D,ACCT-02,125.25,EUR,125.25,EUR,TRANSFER
+clean-002,2024-01-02T12:00:00Z,BANK-C,ACCT-01,BANK-D,ACCT-03,0.50,EUR,0.50,EUR,CARD
+clean-003,2024-01-03T00:00:00Z,BANK-D,ACCT-03,BANK-C,ACCT-01,8.125,EUR,8.125,EUR,TRANSFER

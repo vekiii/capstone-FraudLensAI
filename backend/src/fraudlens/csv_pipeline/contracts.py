@@ -1,0 +1,173 @@
+"""Closed value contracts and fixed resource bounds for the CSV pipeline."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+MAX_SOURCE_BYTES = 10_485_760
+MAX_SOURCE_RECORDS = 100_000
+MAX_FIELD_BYTES = 65_536
+MAX_ACTIVE_EXECUTION_LEASES = 1
+MAX_QUEUED_JOBS = 10
+IDEMPOTENCY_KEY_MIN_LENGTH = 1
+IDEMPOTENCY_KEY_MAX_LENGTH = 128
+LEASE_TTL_SECONDS = 60
+HEARTBEAT_INTERVAL_SECONDS = 10
+MAX_ATTEMPTS = 3
+STAGE_DEADLINE_SECONDS = 120
+SQLITE_BUSY_TIMEOUT_SECONDS = 5
+
+_SHA256_PATTERN = r'^[0-9a-f]{64}$'
+_UTC_ISO_PATTERN = re.compile(
+    r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$'
+)
+
+Sha256 = Annotated[str, StringConstraints(pattern=_SHA256_PATTERN)]
+NonNegativeInt = Annotated[int, Field(strict=True, ge=0)]
+PositiveRecordNumber = Annotated[int, Field(strict=True, ge=1)]
+
+
+class ClosedContract(BaseModel):
+    """Base for immutable contract values that reject unrecognized fields."""
+
+    model_config = ConfigDict(frozen=True, extra='forbid')
+
+
+class JobKind(StrEnum):
+    QUALITY = 'quality'
+    PREPARATION = 'preparation'
+    PREDICTION = 'prediction'
+    MONITORING = 'monitoring'
+
+
+class JobStatus(StrEnum):
+    QUEUED = 'queued'
+    RUNNING = 'running'
+    SUCCEEDED = 'succeeded'
+    BLOCKED = 'blocked'
+    FAILED = 'failed'
+
+
+class RowOutcomeKind(StrEnum):
+    ACCEPTED = 'accepted'
+    REJECTED = 'rejected'
+    DUPLICATE = 'duplicate'
+
+
+class RowReasonCode(StrEnum):
+    COLUMN_COUNT = 'COLUMN_COUNT'
+    INVALID_EVENT_ID = 'INVALID_EVENT_ID'
+    INVALID_TIMESTAMP = 'INVALID_TIMESTAMP'
+    INVALID_SENDER_BANK = 'INVALID_SENDER_BANK'
+    INVALID_SENDER_ACCOUNT = 'INVALID_SENDER_ACCOUNT'
+    INVALID_RECEIVER_BANK = 'INVALID_RECEIVER_BANK'
+    INVALID_RECEIVER_ACCOUNT = 'INVALID_RECEIVER_ACCOUNT'
+    INVALID_AMOUNT_RECEIVED = 'INVALID_AMOUNT_RECEIVED'
+    INVALID_RECEIVING_CURRENCY = 'INVALID_RECEIVING_CURRENCY'
+    INVALID_AMOUNT_PAID = 'INVALID_AMOUNT_PAID'
+    INVALID_PAYMENT_CURRENCY = 'INVALID_PAYMENT_CURRENCY'
+    INVALID_PAYMENT_FORMAT = 'INVALID_PAYMENT_FORMAT'
+    RESERVED_CATEGORY = 'RESERVED_CATEGORY'
+    DUPLICATE_IDENTICAL = 'DUPLICATE_IDENTICAL'
+    EVENT_ID_CONFLICT = 'EVENT_ID_CONFLICT'
+
+
+class JobContract(ClosedContract):
+    id: UUID
+    kind: JobKind
+    status: JobStatus
+    created_at_utc: datetime
+    attempt: NonNegativeInt
+    lease_generation: NonNegativeInt
+
+    @field_validator('created_at_utc', mode='before')
+    @classmethod
+    def parse_explicit_utc_timestamp(cls, value: object) -> datetime:
+        if not isinstance(value, str) or not _UTC_ISO_PATTERN.fullmatch(value):
+            raise ValueError('timestamp must be an explicit UTC ISO instant ending in Z')
+        try:
+            parsed = datetime.fromisoformat(value[:-1] + '+00:00')
+        except ValueError as exc:
+            raise ValueError('timestamp must be a valid UTC ISO instant') from exc
+        if parsed.utcoffset() != timezone.utc.utcoffset(parsed):
+            raise ValueError('timestamp must be UTC')
+        return parsed.astimezone(timezone.utc)
+
+
+class UploadLimits(ClosedContract):
+    source_bytes: Annotated[int, Field(strict=True, ge=0, le=MAX_SOURCE_BYTES)]
+    source_records: Annotated[int, Field(strict=True, ge=0, le=MAX_SOURCE_RECORDS)]
+    fields: tuple[str, ...]
+
+    @field_validator('fields')
+    @classmethod
+    def enforce_decoded_field_bytes(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        for value in values:
+            try:
+                encoded_size = len(value.encode('utf-8'))
+            except UnicodeEncodeError as exc:
+                raise ValueError('field is not valid Unicode text') from exc
+            if encoded_size > MAX_FIELD_BYTES:
+                raise ValueError(f'field exceeds {MAX_FIELD_BYTES} UTF-8 bytes')
+        return values
+
+
+class IdempotencyRequest(ClosedContract):
+    idempotency_key: str = Field(
+        min_length=IDEMPOTENCY_KEY_MIN_LENGTH,
+        max_length=IDEMPOTENCY_KEY_MAX_LENGTH,
+    )
+    request_fingerprint: Sha256
+
+    @field_validator('idempotency_key')
+    @classmethod
+    def require_printable_ascii(cls, value: str) -> str:
+        if any(ord(character) < 0x20 or ord(character) > 0x7E for character in value):
+            raise ValueError('idempotency key must contain printable ASCII only')
+        return value
+
+
+class QualityCounts(ClosedContract):
+    source_count: NonNegativeInt
+    accepted_count: NonNegativeInt
+    rejected_count: NonNegativeInt
+    duplicate_count: NonNegativeInt
+
+    @model_validator(mode='after')
+    def reconcile_source_rows(self) -> QualityCounts:
+        if self.source_count != self.accepted_count + self.rejected_count + self.duplicate_count:
+            raise ValueError('source_count must equal accepted + rejected + duplicate')
+        return self
+
+
+class RowOutcomeContract(ClosedContract):
+    dataset_id: UUID
+    record_number: PositiveRecordNumber
+    event_id: str | None = None
+    outcome: RowOutcomeKind
+    primary_reason: RowReasonCode | None = None
+
+    @model_validator(mode='after')
+    def reconcile_outcome_reason(self) -> RowOutcomeContract:
+        if self.outcome is RowOutcomeKind.ACCEPTED and self.primary_reason is not None:
+            raise ValueError('accepted rows cannot have a primary rejection reason')
+        if self.outcome is RowOutcomeKind.DUPLICATE and self.primary_reason is not RowReasonCode.DUPLICATE_IDENTICAL:
+            raise ValueError('duplicate rows require DUPLICATE_IDENTICAL')
+        if self.outcome is RowOutcomeKind.REJECTED and (
+            self.primary_reason is None or self.primary_reason is RowReasonCode.DUPLICATE_IDENTICAL
+        ):
+            raise ValueError('rejected rows require a rejection reason')
+        return self
