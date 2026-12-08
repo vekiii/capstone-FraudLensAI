@@ -1,0 +1,209 @@
+"""Opt-in local HTTP surface for bounded CSV ingestion and quality results."""
+from __future__ import annotations
+
+import logging
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from fraudlens.csv_pipeline.contracts import MAX_SOURCE_BYTES, IdempotencyRequest
+from fraudlens.csv_pipeline.repository import (
+    CsvPipelineRepository,
+    IdempotencyConflict,
+    QueueCapacityError,
+    RepositoryError,
+)
+from fraudlens.csv_pipeline.settings import PipelineSettings
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix='/api/csv-pipeline/v1', tags=['csv-pipeline'])
+
+
+def _error(status: int, code: str, message: str, retryable: bool = False) -> JSONResponse:
+    return JSONResponse(status_code=status, content={
+        'error': {'code': code, 'message': message, 'retryable': retryable},
+    })
+
+
+def _enabled(request: Request) -> tuple[PipelineSettings, CsvPipelineRepository] | JSONResponse:
+    settings: PipelineSettings = request.app.state.csv_pipeline_settings
+    if not settings.enabled:
+        return _error(404, 'pipeline_disabled', 'CSV pipeline is disabled.')
+    return settings, request.app.state.csv_pipeline_repository
+
+
+def _mutation_guard(request: Request, settings: PipelineSettings) -> JSONResponse | None:
+    if request.headers.get('origin') not in settings.allowed_origins:
+        return _error(403, 'origin_not_allowed', 'Request origin is not allowed.')
+    if request.headers.get('x-fraudlens-client') != 'csv-ui-v1':
+        return _error(403, 'client_not_allowed', 'CSV client header is required.')
+    return None
+
+
+def _job_payload(row: dict[str, object]) -> dict[str, object]:
+    return {
+        'job_id': row['id'], 'kind': row['kind'], 'status': row['status'],
+        'stage': row['stage'], 'attempt': row['attempt'], 'reason': row['reason'],
+        'dataset_id': row['dataset_id'], 'run_id': None, 'counts': row['counts'],
+        'created_at': row['created_at_utc'], 'updated_at': row['updated_at_utc'],
+    }
+
+
+@router.post('/uploads')
+async def upload(request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    settings, repository = initialized
+    blocked = _mutation_guard(request, settings)
+    if blocked:
+        return blocked
+    if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'text/csv':
+        return _error(415, 'unsupported_media_type', 'Upload must use text/csv.')
+    if request.headers.get('x-csv-schema') != 'csv-transactions-v1' or request.headers.get('x-synthetic-data') != 'true':
+        return _error(422, 'invalid_request', 'Required CSV upload headers are invalid.')
+    key = request.headers.get('idempotency-key', '')
+    try:
+        IdempotencyRequest(idempotency_key=key, request_fingerprint='0' * 64)
+    except ValidationError:
+        return _error(422, 'invalid_request', 'Idempotency-Key is invalid.')
+    content_length = request.headers.get('content-length')
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_SOURCE_BYTES:
+                return _error(413, 'source_too_large', 'CSV upload exceeds the source size limit.')
+        except ValueError:
+            return _error(422, 'invalid_request', 'Content-Length is invalid.')
+    chunks: list[bytes] = []
+    size = 0
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_SOURCE_BYTES:
+                return _error(413, 'source_too_large', 'CSV upload exceeds the source size limit.')
+            chunks.append(chunk)
+    except Exception as exc:
+        logger.warning('CSV upload stream failed (%s)', type(exc).__name__)
+        return _error(503, 'storage_unavailable', 'CSV upload could not be accepted.', True)
+    try:
+        source = b''.join(chunks)
+        if not source:
+            return _error(422, 'invalid_request', 'CSV upload body must not be empty.')
+        identical = repository.upload_exists_for_content(source, key)
+        receipt = repository.submit_upload(source, idempotency_key=key)
+    except IdempotencyConflict:
+        return _error(409, 'idempotency_conflict', 'Idempotency-Key is bound to different content.')
+    except QueueCapacityError:
+        return _error(429, 'queue_full', 'CSV pipeline queue is full.', True)
+    except (OSError, RepositoryError):
+        logger.error('CSV upload persistence failed')
+        return _error(503, 'storage_unavailable', 'CSV upload could not be accepted.', True)
+    except (ValidationError, ValueError, TypeError):
+        return _error(422, 'invalid_request', 'CSV upload request is invalid.')
+    status = 200 if identical else 202
+    return JSONResponse(status_code=status, content={
+        'job_id': str(receipt.id), 'status': receipt.status.value, 'dataset_id': None,
+    })
+
+
+@router.get('/jobs/{job_id}')
+def get_job(job_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    details = repository.get_job_details(job_id)
+    return _error(404, 'not_found', 'Job not found.') if details is None else _job_payload(details)
+
+
+@router.post('/jobs/{job_id}/retry')
+async def retry(job_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    settings, repository = initialized
+    blocked = _mutation_guard(request, settings)
+    if blocked:
+        return blocked
+    key = request.headers.get('idempotency-key', '')
+    try:
+        IdempotencyRequest(idempotency_key=key, request_fingerprint='0' * 64)
+    except ValidationError:
+        return _error(422, 'invalid_request', 'Idempotency-Key is invalid.')
+    try:
+        body = await request.json()
+    except Exception:
+        return _error(422, 'invalid_request', 'Retry body must be an empty JSON object.')
+    if body != {}:
+        return _error(422, 'invalid_request', 'Retry body must be an empty JSON object.')
+    try:
+        details, queued = repository.retry_job(job_id, key)
+    except KeyError:
+        return _error(404, 'not_found', 'Job not found.')
+    except IdempotencyConflict:
+        return _error(409, 'idempotency_conflict', 'Idempotency-Key is already bound.')
+    except ValueError:
+        return _error(409, 'job_not_retryable', 'Job is not eligible for retry.')
+    return JSONResponse(status_code=202 if queued else 200, content={
+        'job_id': details['id'], 'status': details['status'], 'dataset_id': details['dataset_id'],
+    })
+
+
+@router.get('/datasets/{dataset_id}/quality')
+def quality(dataset_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    dataset = repository.get_dataset(dataset_id)
+    if dataset is None:
+        return _error(404, 'not_found', 'Dataset not found.')
+    counts = {name: dataset[name] for name in (
+        'source_count', 'accepted_count', 'rejected_count', 'duplicate_count',
+    )}
+    reason_counts: dict[str, int] = {}
+    # Aggregation is performed with SQL so public reporting remains bounded by row count.
+    with repository.connection() as connection:
+        rows = connection.execute(
+            'SELECT primary_reason, count(*) AS n FROM row_outcomes '
+            'WHERE dataset_id=? AND primary_reason IS NOT NULL GROUP BY primary_reason ORDER BY primary_reason',
+            (str(UUID(dataset_id)),),
+        ).fetchall()
+    reason_counts = {row['primary_reason']: row['n'] for row in rows}
+    return {'dataset_id': dataset_id, 'empty': bool(dataset['empty']), 'counts': counts,
+            'reason_counts': reason_counts, 'quality_digest': dataset['quality_digest']}
+
+
+@router.get('/datasets/{dataset_id}/rows')
+def rows(dataset_id: str, request: Request, offset: int = 0, limit: int = 100, outcome: str | None = None):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    if set(request.query_params) - {'offset', 'limit', 'outcome'}:
+        return _error(422, 'invalid_request', 'Rows query contains an unsupported field.')
+    try:
+        UUID(dataset_id)
+        page = repository.list_row_outcomes(dataset_id, outcome=outcome, offset=offset, limit=limit)
+    except (ValueError, TypeError):
+        return _error(422, 'invalid_request', 'Rows query is invalid.')
+    except Exception as exc:
+        logger.error('CSV rows query failed (%s)', type(exc).__name__)
+        return _error(404, 'not_found', 'Dataset not found.')
+    if repository.get_dataset(dataset_id) is None:
+        return _error(404, 'not_found', 'Dataset not found.')
+    return {'items': [item.model_dump(mode='json') for item in page.items],
+            'total': page.total, 'offset': page.offset, 'limit': page.limit}
+
+
+@router.get('/operations')
+def operations(request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    with repository.connection() as connection:
+        total = connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
+    return {'queue_size': total}
