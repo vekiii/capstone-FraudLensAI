@@ -15,6 +15,7 @@ from fraudlens.csv_pipeline.contracts import (
     JobKind,
     PreparationRequestContract,
 )
+from fraudlens.csv_pipeline.lineage import reproduce_prediction, resolve_prediction_lineage
 from fraudlens.csv_pipeline.registry import release_readiness
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
@@ -400,3 +401,44 @@ def get_predictions(prediction_run_id: str, request: Request, offset: int = 0, l
         'synthetic_data': True,
     } for row in page['items']]
     return {**page, 'items': items}
+
+
+@router.get('/prediction-runs/{prediction_run_id}/lineage')
+def get_prediction_lineage(prediction_run_id: str, request: Request):
+    """Resolve path-free input, feature, model, release and history receipts."""
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    try:
+        return resolve_prediction_lineage(repository, prediction_run_id)
+    except KeyError:
+        return _error(404, 'not_found', 'Prediction run lineage was not found.')
+    except ValueError:
+        return _error(409, 'lineage_unresolved', 'Prediction lineage could not be verified.')
+    except OSError:
+        return _error(409, 'artifact_integrity_failed', 'A referenced artifact failed integrity verification.')
+    except Exception as exc:
+        logger.error('Prediction lineage could not be resolved (%s)', type(exc).__name__)
+        return _error(503, 'pipeline_unavailable', 'Prediction lineage is unavailable.', True)
+
+
+@router.get('/prediction-runs/{prediction_run_id}/replay')
+def replay_prediction(prediction_run_id: str, request: Request):
+    """Verify stored prediction bytes and reproduce the semantic digest."""
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    try:
+        receipt = reproduce_prediction(repository, prediction_run_id)
+        return receipt.safe_receipt()
+    except KeyError:
+        return _error(404, 'not_found', 'Completed prediction run was not found.')
+    except ValueError:
+        return _error(409, 'replay_mismatch', 'Stored prediction semantic digest does not match.')
+    except OSError:
+        return _error(409, 'artifact_integrity_failed', 'Stored prediction result failed integrity verification.')
+    except Exception as exc:
+        logger.error('Prediction replay failed safely (%s)', type(exc).__name__)
+        return _error(503, 'pipeline_unavailable', 'Prediction replay is unavailable.', True)

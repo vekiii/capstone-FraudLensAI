@@ -1,26 +1,19 @@
-Feature 008 T031 is implemented and verified. The additive lineage migration
-preserves the existing V003 registry migration, records immutable base and
-calibrator versions with parent links, activation history, and semantic
-prediction snapshots. Activation/rollback use atomic revision CAS; replay
-recomputes the stored digest and verifies the result blob. T030 lineage and
-registry checks passed 16; the CSV pipeline suite passed 196 excluding the
-required original-artifact lane. Ruff passed. Details: [M3 lineage evidence]
-(evidence/tasks/csv-mlops-m3-lineage.md). Original model/manifest and labels
-remain unopened; T032 and actual-model verification remain open.
+Feature 008 T032 is implemented and verified. Path-free lineage and replay
+receipts resolve immutable prediction snapshots, registered model/release
+references, activation history, and calibrator candidates. Read-only lineage
+and replay HTTP routes and the `reproduce` CLI verify canonical semantic
+digests and content-addressed blobs. T030/T031/T032 are complete. The
+model-free CSV pipeline suite passed 200 tests; the required original-model
+lane remains blocked by the missing approved bundle and provenance receipt.
+Details: [M3 lineage evidence](evidence/tasks/csv-mlops-m3-lineage.md).
 
-**One concrete next step:** execute T032 to add safe resolved lineage and the
-reproduce CLI, then verify the lineage HTTP contract and replay behavior.
+**One concrete next step:** execute T033 lineage/release/replay UI tests, then
+implement T034 against the safe lineage receipt.
 
-Feature 008 T030 intended-RED tests are in `backend/tests/csv_pipeline/test_lineage.py`.
-The workspace-local targeted run collected without import or fixture errors:
-9 failures identify missing semantic digest/replay/parent-lineage behavior; 2
-existing blob-tamper and stale-revision checks pass. Ruff and diff checks pass.
-No production files or model/label data were touched. Details and limitations:
-[M3 lineage evidence](evidence/tasks/csv-mlops-m3-lineage.md). T030 remains
-unchecked pending implementation and green verification in T031/T032.
-
-**One concrete next step:** implement T031/T032 to satisfy the lineage tests,
-then rerun this file and the relevant CSV registry/prediction regressions.
+At T030's intended-RED baseline, the lineage suite reported nine missing
+behavior failures and two existing integrity/fencing passes. T031 and T032 now
+implement the missing behavior and pass those checks. The baseline details are
+retained in [M3 lineage evidence](evidence/tasks/csv-mlops-m3-lineage.md).
 
 Runtime follow-up: the stale API listener was stopped and the current checkout's
 API is running on 8000 (PID 13508); health returns `ok`, and trusted release

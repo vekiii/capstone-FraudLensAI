@@ -113,3 +113,44 @@ checks, and human review remain open.
 
 **Next step:** execute T032 to provide safe resolved lineage and reproduce CLI
 behavior, then verify its HTTP/API contract and historical replay path.
+
+## T032 resolved lineage and replay receipts — 2026-12-09
+
+Implemented path-free prediction lineage resolution over the immutable
+prediction snapshot, registered base artifact, release, activation history,
+and any child calibrators. The resolver checks semantic identity against the
+persisted run, recomputes the semantic digest, and verifies content-addressed
+prediction/model/manifest blobs. Calibration is explicitly unresolved when a
+prediction did not snapshot a calibrator. Receipts distinguish a synthetic
+fixture from registered bytes and always report actual-model parity as
+unverified; they do not return local paths.
+
+Added read-only `GET /prediction-runs/{id}/lineage` and
+`GET /prediction-runs/{id}/replay` endpoints and the local
+`fraudlens-csv-pipeline reproduce --prediction-run-id <uuid>` command. Safe
+errors omit filesystem paths. No training, model loading, label reads, or
+calibration/evaluation-data access was performed.
+
+T032 verification used uv **0.13.8**, Python **3.14.10**, pytest **9.2.0**.
+No dependency was added. Commands/results:
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t032 backend/tests/csv_pipeline/test_lineage_resolution.py backend/tests/csv_pipeline/test_lineage.py backend/tests/csv_pipeline/test_registry.py backend/tests/csv_pipeline/test_release_api.py -q
+# 23 passed
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t032-full backend/tests/csv_pipeline --ignore=backend/tests/csv_pipeline/test_actual_model.py -q
+# 200 passed
+uv run --locked ruff check backend/src/fraudlens/csv_pipeline/lineage.py backend/src/fraudlens/csv_pipeline/repository.py backend/src/fraudlens/csv_pipeline/api.py backend/src/fraudlens/csv_pipeline/cli.py backend/tests/csv_pipeline/test_lineage_resolution.py
+# All checks passed
+```
+
+The first broad-suite attempt reused the targeted pytest base directory and
+encountered six Windows fixture-cleanup errors from locked SQLite files; a
+fresh base directory completed with 200 passing tests. The required
+`test_actual_model.py` lane remains excluded because the approved original
+model/manifest and provenance receipt are unavailable. No original-model score
+parity is claimed. T032 is complete; T033 UI tests, T034 UI implementation,
+T035 crash/restart checks, and T036 operator documentation remain open.
+
+**Next step:** write the T033 lineage/release-status/replay result UI tests,
+then implement T034 against the frozen path-free receipt shapes.

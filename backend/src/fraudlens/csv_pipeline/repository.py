@@ -1027,6 +1027,49 @@ class CsvPipelineRepository:
             ).fetchone()
         return None if row is None else dict(row)
 
+    def get_prediction_lineage(self, prediction_run_id: UUID | str) -> dict[str, object] | None:
+        """Return path-free immutable lineage references for a completed prediction."""
+        try:
+            normalized = str(UUID(str(prediction_run_id)))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self.connection() as connection:
+            run = connection.execute(
+                'SELECT p.id AS prediction_run_id,p.release_id,p.model_id,p.model_sha256,'
+                'p.manifest_sha256,p.feature_digest,p.status,p.semantic_digest,'
+                'p.predictions_blob_digest,p.created_at_utc,r.status AS release_status,'
+                'r.created_at_utc AS release_created_at_utc,m.feature_version,'
+                'm.code_digest,m.environment_digest,pr.synthetic AS synthetic_data,'
+                'a.artifact_kind,a.artifact_sha256,'
+                'a.manifest_sha256 AS artifact_manifest_sha256,a.blob_digest,'
+                'a.manifest_blob_digest,a.parent_artifact_id,a.metadata_json '
+                'FROM prediction_runs p JOIN model_releases r ON r.release_id=p.release_id '
+                'JOIN registered_models m ON m.model_id=p.model_id '
+                'JOIN preparation_runs pr ON pr.id=p.preparation_id '
+                'LEFT JOIN artifact_versions a ON a.artifact_id=p.model_id '
+                "WHERE p.id=? AND p.status='succeeded' AND p.semantic_digest IS NOT NULL",
+                (normalized,),
+            ).fetchone()
+            if run is None:
+                return None
+            calibrators = connection.execute(
+                'SELECT artifact_id,artifact_kind,artifact_sha256,manifest_sha256,'
+                'blob_digest,manifest_blob_digest,parent_artifact_id,created_at_utc '
+                'FROM artifact_versions WHERE parent_artifact_id=? ORDER BY artifact_id',
+                (run['model_id'],),
+            ).fetchall()
+            activations = connection.execute(
+                'SELECT revision,prior_release_id,active_release_id,operation,created_at_utc '
+                'FROM activation_history WHERE active_release_id=? OR prior_release_id=? '
+                'ORDER BY revision',
+                (run['release_id'], run['release_id']),
+            ).fetchall()
+        return {
+            'run': dict(run),
+            'calibrators': [dict(row) for row in calibrators],
+            'activation_history': [dict(row) for row in activations],
+        }
+
     def get_active_release(self) -> dict[str, object] | None:
         with self.connection() as connection:
             row = connection.execute(

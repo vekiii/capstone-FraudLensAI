@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from fraudlens.csv_pipeline.blobs import BlobStore
+from fraudlens.csv_pipeline.lineage import resolve_prediction_lineage
 from fraudlens.csv_pipeline.registry import activate_release, register_model
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository
 from fraudlens.csv_pipeline.settings import load_settings
@@ -34,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     activate_parser = subparsers.add_parser('activate-release', help='select a verified release using revision CAS')
     activate_parser.add_argument('--release-id', required=True)
     activate_parser.add_argument('--expected-revision', required=True, type=int)
+    reproduce_parser = subparsers.add_parser(
+        'reproduce', help='verify a stored prediction and print its safe lineage receipt'
+    )
+    reproduce_parser.add_argument('--prediction-run-id', required=True)
     args = parser.parse_args(argv)
     if args.command != 'worker':
         settings = load_settings()
@@ -47,14 +52,17 @@ def main(argv: list[str] | None = None) -> int:
                                             FEATURE_VERSION, FEATURE_ORDER),
                     expected_model_sha256=MODEL_SHA256)
                 print(json.dumps(receipt.safe_receipt(), sort_keys=True, separators=(',', ':')))
-            else:
+            elif args.command == 'activate-release':
                 revision = activate_release(repository, args.release_id,
                                             expected_revision=args.expected_revision)
                 print(json.dumps({'release_id': args.release_id, 'revision': revision},
                                  sort_keys=True, separators=(',', ':')))
+            else:
+                receipt = resolve_prediction_lineage(repository, args.prediction_run_id)
+                print(json.dumps(receipt, sort_keys=True, separators=(',', ':'), allow_nan=False))
             return 0
         except Exception as exc:
-            logging.error('Model registry operation failed safely (%s)', type(exc).__name__)
+            logging.error('CSV pipeline operator command failed safely (%s)', type(exc).__name__)
             return 2
     if args.poll_seconds < 0.1 or args.poll_seconds > 60:
         parser.error('--poll-seconds must be between 0.1 and 60')

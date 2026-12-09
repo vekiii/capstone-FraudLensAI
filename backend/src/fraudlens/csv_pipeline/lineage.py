@@ -111,6 +111,15 @@ class ReplayReceipt:
     semantic_digest: str
     matches: bool
 
+    def safe_receipt(self) -> dict[str, object]:
+        """Project only stable identifiers and digests; never expose local paths."""
+        return {
+            "prediction_run_id": str(self.prediction_run_id),
+            "original_semantic_digest": self.original_semantic_digest,
+            "semantic_digest": self.semantic_digest,
+            "matches": self.matches,
+        }
+
 
 def reproduce_prediction(repository, prediction_run_id: UUID) -> ReplayReceipt:
     """Re-hash a stored immutable prediction semantic snapshot and verify blobs."""
@@ -123,3 +132,99 @@ def reproduce_prediction(repository, prediction_run_id: UUID) -> ReplayReceipt:
     if computed != expected:
         raise ValueError("stored prediction semantic digest does not match its snapshot")
     return ReplayReceipt(UUID(str(prediction_run_id)), expected, computed, computed == expected)
+
+
+def resolve_prediction_lineage(repository, prediction_run_id: UUID | str) -> dict[str, object]:
+    """Resolve immutable prediction references into a path-free operator receipt.
+
+    Blob hashes establish stored-byte integrity. They do not claim that the
+    original model artifact or its native score parity has been approved.
+    """
+    try:
+        normalized_id = UUID(str(prediction_run_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("prediction run id must be a UUID") from exc
+    resolved = repository.get_prediction_lineage(normalized_id)
+    if resolved is None:
+        raise KeyError("prediction_run_not_found")
+    replay = reproduce_prediction(repository, normalized_id)
+    run = resolved["run"]
+    snapshot = repository.get_prediction_semantic_snapshot(normalized_id)
+    semantic = json.loads(snapshot["semantic_json"])
+    expected_references = {
+        "release_id": run["release_id"],
+        "model_version": run["model_id"],
+        "model_digest": run["model_sha256"],
+        "manifest_digest": run["manifest_sha256"],
+        "feature_digest": run["feature_digest"],
+        "code_digest": run["code_digest"],
+        "environment_digest": run["environment_digest"],
+    }
+    if any(semantic.get(key) != value for key, value in expected_references.items()):
+        raise ValueError("prediction semantic snapshot conflicts with persisted lineage")
+
+    if (
+        run["artifact_kind"] != "base_detector"
+        or run["artifact_sha256"] != run["model_sha256"]
+        or run["artifact_manifest_sha256"] != run["manifest_sha256"]
+        or run["blob_digest"] != run["model_sha256"]
+        or run["manifest_blob_digest"] != run["manifest_sha256"]
+    ):
+        raise ValueError("registered model artifact lineage is unresolved")
+    repository.blob_store.verify(run["blob_digest"])
+    repository.blob_store.verify(run["manifest_blob_digest"])
+
+    activation_history = [
+        {
+            "revision": item["revision"],
+            "prior_release_id": item["prior_release_id"],
+            "active_release_id": item["active_release_id"],
+            "operation": item["operation"],
+            "created_at_utc": item["created_at_utc"],
+        }
+        for item in resolved["activation_history"]
+    ]
+    return {
+        "prediction_run_id": str(normalized_id),
+        "status": "resolved",
+        "semantic_digest": replay.semantic_digest,
+        "replay_matches": replay.matches,
+        "verification_scope": (
+            "synthetic_fixture" if run["synthetic_data"] else "registered_bytes_only"
+        ),
+        "actual_model_parity": "not_verified",
+        "references": {
+            "input": {"digest": semantic["input_digest"], "status": "resolved"},
+            "configuration": {"digest": semantic["configuration_digest"], "status": "resolved"},
+            "features": {"digest": semantic["feature_digest"], "status": "resolved"},
+            "model": {
+                "model_id": run["model_id"],
+                "sha256": run["model_sha256"],
+                "artifact_kind": run["artifact_kind"],
+                "status": "content_verified",
+            },
+            "manifest": {"sha256": run["manifest_sha256"], "status": "content_verified"},
+            "release": {
+                "release_id": run["release_id"],
+                "status": run["release_status"],
+                "created_at_utc": run["release_created_at_utc"],
+            },
+            "code": {"digest": run["code_digest"], "status": "resolved"},
+            "environment": {"digest": run["environment_digest"], "status": "resolved"},
+            "calibration": {
+                "status": "unresolved",
+                "reason": "prediction_snapshot_has_no_calibrator_reference",
+            },
+        },
+        "calibrator_versions": [
+            {
+                "artifact_id": item["artifact_id"],
+                "sha256": item["artifact_sha256"],
+                "manifest_sha256": item["manifest_sha256"],
+                "parent_artifact_id": item["parent_artifact_id"],
+                "status": "registered_not_snapshotted",
+            }
+            for item in resolved["calibrators"]
+        ],
+        "activation_history": activation_history,
+    }
