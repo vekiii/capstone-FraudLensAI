@@ -1,13 +1,20 @@
-Feature 008 T030-T033 are complete. T032 provides path-free lineage/replay
-receipts and a local reproduce command; the model-free CSV pipeline suite
-passed 200 tests. T033's three lineage UI tests show intended RED because the
-T034 panel is not yet implemented, and web typecheck passes. The approved
-original model/manifest and provenance receipt remain unavailable, so actual
-model parity is unverified. Details: [M3 lineage evidence]
-(evidence/tasks/csv-mlops-m3-lineage.md).
+Calibration readiness T037 remains open: B2 has no approved independent fit/eval
+pair, provenance/exclusion manifests, or evaluation authorization. The method
+parameters, eligibility, metrics, bins, activation rules, and authorization
+boundary are recorded in [calibration readiness](evidence/tasks/csv-mlops-calibration-readiness.md).
+T038 is complete as an intended-RED test slice: 17 protocol behavior cases fail
+explicitly because `calibration_protocol.py` is not implemented; 2 invented-label
+boundary/API checks pass. The quality/preparation regression tests passed 37.
+No real labels, model artifacts, or calibration/evaluation data were read.
 
-**One concrete next step:** implement T034's lineage panel and API decoding to
-turn the three T033 tests green.
+The working tree still contains the prior uncommitted T034–T036 implementation;
+it was preserved during this calibration task. Prior lineage context and
+blockers remain in [M3 evidence](evidence/tasks/csv-mlops-m3-lineage.md).
+
+**One concrete next step:** obtain owner-approved fit/evaluation manifests,
+provenance and exclusion evidence, approved base-model prediction receipts, and
+written one-time evaluation authorization; then freeze the dataset-bound
+protocol before any label access.
 
 At T030's intended-RED baseline, the lineage suite reported nine missing
 behavior failures and two existing integrity/fencing passes. T031 and T032 now
