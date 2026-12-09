@@ -94,7 +94,15 @@ class CsvPipelineRepository:
                     'SELECT version FROM csv_pipeline_schema_migrations'
                 )
             }
-            for migration in sorted(_MIGRATIONS.glob('V*__*.sql')):
+            migrations = sorted(
+                _MIGRATIONS.glob('V*__*.sql'),
+                key=lambda path: (
+                    path.name[:4],
+                    0 if path.name == 'V003__model_registry_predictions.sql' else 1,
+                    path.name,
+                ),
+            )
+            for migration in migrations:
                 if migration.name in applied:
                     continue
                 script = migration.read_text(encoding='utf-8')
@@ -810,6 +818,10 @@ class CsvPipelineRepository:
     def register_model_release(self, model: dict[str, object], release_id: str) -> None:
         """Insert one verified immutable model/release pair."""
         now = _utc_text(datetime.now(timezone.utc))
+        artifact_kind = str(model.get('artifact_kind', 'base_detector'))
+        parent_model_id = model.get('parent_model_id')
+        if artifact_kind != 'base_detector' or parent_model_id is not None:
+            raise RepositoryError('model releases may reference only the immutable base detector')
         with self.connection() as connection:
             connection.execute('BEGIN IMMEDIATE')
             if connection.execute('SELECT 1 FROM model_releases WHERE release_id=?', (release_id,)).fetchone():
@@ -831,9 +843,105 @@ class CsvPipelineRepository:
             if existing is None or any(existing[key] != model[key] for key in model):
                 connection.rollback()
                 raise RepositoryError('model identity conflicts with immutable registration')
+            artifact_metadata = json.dumps({
+                'feature_version': model['feature_version'],
+                'feature_order_json': model['feature_order_json'],
+                'source_sha256': model['source_sha256'],
+                'protocol_sha256': model['protocol_sha256'],
+                'code_digest': model['code_digest'],
+                'environment_digest': model['environment_digest'],
+                'threshold': model['threshold'],
+                'runtime_json': model['runtime_json'],
+            }, sort_keys=True, separators=(',', ':'))
+            connection.execute(
+                'INSERT OR IGNORE INTO artifact_versions '
+                '(artifact_id,artifact_kind,artifact_sha256,manifest_sha256,blob_digest,'
+                'manifest_blob_digest,parent_artifact_id,metadata_json,created_at_utc) '
+                'VALUES (?,?,?,?,?,?,?,?,?)',
+                (model['model_id'], 'base_detector', model['model_sha256'],
+                 model['manifest_sha256'], model['model_blob_digest'],
+                 model['manifest_blob_digest'], None, artifact_metadata, now),
+            )
             connection.execute('INSERT INTO model_releases VALUES (?, ?, ?, ?)',
                                (release_id, model['model_id'], 'verified', now))
             connection.commit()
+
+    def register_calibrator_version(
+        self,
+        *,
+        artifact_id: str,
+        artifact_bytes: bytes,
+        manifest_bytes: bytes,
+        expected_artifact_sha256: str,
+        expected_manifest_sha256: str,
+        parent_model_id: str,
+        metadata: dict[str, object],
+    ) -> dict[str, object]:
+        """Persist a content-verified immutable calibrator linked to the base model.
+
+        This records only caller-verified bytes and metadata. It never deserializes
+        an executable artifact or reads labels; fit/evaluation authorization is
+        enforced by the later calibration workflow.
+        """
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', artifact_id, re.ASCII):
+            raise RepositoryError('artifact identity is invalid')
+        actual_artifact = hashlib.sha256(artifact_bytes).hexdigest()
+        actual_manifest = hashlib.sha256(manifest_bytes).hexdigest()
+        if actual_artifact != expected_artifact_sha256 or actual_manifest != expected_manifest_sha256:
+            raise RepositoryError('calibrator artifact integrity verification failed')
+        if not isinstance(metadata, dict):
+            raise RepositoryError('calibrator metadata is invalid')
+        try:
+            metadata_json = json.dumps(metadata, sort_keys=True, separators=(',', ':'), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise RepositoryError('calibrator metadata is invalid') from exc
+        blob = self.blob_store.put(artifact_bytes)
+        manifest_blob = self.blob_store.put(manifest_bytes)
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            parent = connection.execute(
+                "SELECT model_id FROM registered_models WHERE model_id=? AND artifact_kind='base_detector'",
+                (parent_model_id,),
+            ).fetchone()
+            if parent is None:
+                connection.rollback()
+                raise RepositoryError('calibrator parent base model is unavailable')
+            old = connection.execute(
+                'SELECT * FROM artifact_versions WHERE artifact_id=? OR artifact_sha256=?',
+                (artifact_id, actual_artifact),
+            ).fetchone()
+            if old is not None:
+                expected = (artifact_id, actual_artifact, actual_manifest, blob.digest,
+                            manifest_blob.digest, parent_model_id, metadata_json)
+                actual = (old['artifact_id'], old['artifact_sha256'], old['manifest_sha256'],
+                          old['blob_digest'], old['manifest_blob_digest'], old['parent_artifact_id'],
+                          old['metadata_json'])
+                if actual != expected or old['artifact_kind'] != 'calibrator':
+                    connection.rollback()
+                    raise RepositoryError('artifact identity conflicts with immutable registration')
+                connection.rollback()
+                return dict(old)
+            connection.execute(
+                'INSERT INTO artifact_versions '
+                '(artifact_id,artifact_kind,artifact_sha256,manifest_sha256,blob_digest,'
+                'manifest_blob_digest,parent_artifact_id,metadata_json,created_at_utc) '
+                'VALUES (?,?,?,?,?,?,?,?,?)',
+                (artifact_id, 'calibrator', actual_artifact, actual_manifest, blob.digest,
+                 manifest_blob.digest, parent_model_id, metadata_json, now),
+            )
+            connection.commit()
+        return {
+            'artifact_id': artifact_id,
+            'artifact_kind': 'calibrator',
+            'artifact_sha256': actual_artifact,
+            'manifest_sha256': actual_manifest,
+            'blob_digest': blob.digest,
+            'manifest_blob_digest': manifest_blob.digest,
+            'parent_artifact_id': parent_model_id,
+            'metadata_json': metadata_json,
+            'created_at_utc': now,
+        }
 
     def get_release(self, release_id: str) -> dict[str, object] | None:
         with self.connection() as connection:
@@ -856,7 +964,11 @@ class CsvPipelineRepository:
             ).fetchall()
         return tuple(dict(row) for row in rows)
 
-    def activate_release(self, release_id: str, *, expected_revision: int) -> int:
+    def activate_release(
+        self, release_id: str, *, expected_revision: int, operation: str = 'activate'
+    ) -> int:
+        if operation not in {'activate', 'rollback'}:
+            raise ValueError('activation operation is invalid')
         now = _utc_text(datetime.now(timezone.utc))
         with self.connection() as connection:
             connection.execute('BEGIN IMMEDIATE')
@@ -866,16 +978,54 @@ class CsvPipelineRepository:
                 raise KeyError('release_not_found')
             current = connection.execute('SELECT revision FROM active_csv_release WHERE singleton=1').fetchone()
             revision = 0 if current is None else current['revision']
+            prior_release_id = None if current is None else connection.execute(
+                'SELECT release_id FROM active_csv_release WHERE singleton=1'
+            ).fetchone()['release_id']
             if type(expected_revision) is not int or revision != expected_revision:
                 connection.rollback()
                 raise RepositoryError('active release revision conflict')
+            if operation == 'rollback' and connection.execute(
+                'SELECT 1 FROM activation_history WHERE active_release_id=? LIMIT 1',
+                (release_id,),
+            ).fetchone() is None:
+                connection.rollback()
+                raise RepositoryError('rollback target was not previously active')
             new_revision = revision + 1
+            connection.execute(
+                'INSERT INTO activation_history '
+                '(revision,prior_release_id,active_release_id,operation,created_at_utc) '
+                'VALUES (?,?,?,?,?)',
+                (new_revision, prior_release_id, release_id, operation, now),
+            )
             connection.execute('INSERT INTO active_csv_release VALUES (1,?,?,?) '
                 'ON CONFLICT(singleton) DO UPDATE SET release_id=excluded.release_id,'
                 'revision=excluded.revision,updated_at_utc=excluded.updated_at_utc',
                 (release_id, new_revision, now))
             connection.commit()
             return new_revision
+
+    def list_activation_history(self) -> tuple[dict[str, object], ...]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                'SELECT revision,prior_release_id,active_release_id,operation,created_at_utc '
+                'FROM activation_history ORDER BY revision'
+            ).fetchall()
+        return tuple(dict(row) for row in rows)
+
+    def get_prediction_semantic_snapshot(
+        self, prediction_run_id: UUID | str
+    ) -> dict[str, object] | None:
+        try:
+            normalized = str(UUID(str(prediction_run_id)))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT semantic_digest,semantic_json,predictions_blob_digest FROM prediction_runs "
+                "WHERE id=? AND status='succeeded' AND semantic_digest IS NOT NULL",
+                (normalized,),
+            ).fetchone()
+        return None if row is None else dict(row)
 
     def get_active_release(self) -> dict[str, object] | None:
         with self.connection() as connection:
@@ -1017,6 +1167,45 @@ class CsvPipelineRepository:
                 or item.model_sha256 != run['model_sha256'] or item.manifest_sha256 != run['manifest_sha256']
                 or item.release_id != run['release_id'] for item in predictions):
                 raise RepositoryError('prediction rows do not match the frozen feature/model snapshot')
+            from fraudlens.csv_pipeline.lineage import semantic_digest
+
+            registered = connection.execute(
+                'SELECT code_digest,environment_digest FROM registered_models WHERE model_id=?',
+                (run['model_id'],),
+            ).fetchone()
+            semantic_document = {
+                'manifest_schema_version': 'csv-prediction-semantic-v1',
+                'input_digest': prep['source_digest'],
+                'configuration_digest': prep['config_digest'],
+                'feature_digest': run['feature_digest'],
+                'model_version': run['model_id'],
+                'model_digest': run['model_sha256'],
+                'manifest_digest': run['manifest_sha256'],
+                'release_id': run['release_id'],
+                'code_digest': registered['code_digest'],
+                'environment_digest': registered['environment_digest'],
+                'records': [
+                    {
+                        'event_id': item.event_id,
+                        'record_number': item.record_number,
+                        'occurred_at_utc': _utc_text(item.occurred_at_utc),
+                        'raw_score': format(float(item.raw_score), '.17g'),
+                        'calibrated_score': (
+                            None if item.calibrated_score is None
+                            else format(float(item.calibrated_score), '.17g')
+                        ),
+                        'calibration_status': item.calibration_status.value,
+                        'raw_threshold': format(float(item.raw_threshold), '.17g'),
+                        'review_status': item.review_status,
+                    }
+                    for item in sorted(predictions, key=lambda value: (value.record_number, value.event_id))
+                ],
+            }
+            semantic_json = json.dumps(
+                semantic_document, sort_keys=True, separators=(',', ':'), ensure_ascii=False,
+                allow_nan=False,
+            )
+            semantic_hash = semantic_digest(semantic_document)
             for item in predictions:
                 connection.execute('INSERT INTO predictions '
                     '(prediction_id,prediction_run_id,event_id,record_number,occurred_at_utc,transaction_id,'
@@ -1026,8 +1215,8 @@ class CsvPipelineRepository:
                      _utc_text(item.occurred_at_utc), item.transaction_id, item.raw_score,
                      item.calibrated_score, item.calibration_status.value, item.raw_threshold, item.review_status))
             connection.execute("UPDATE prediction_runs SET status='succeeded',prediction_count=?,"
-                "predictions_blob_digest=?,updated_at_utc=? WHERE id=?",
-                (len(predictions), blob_digest, timestamp, prediction_run_id))
+                "predictions_blob_digest=?,semantic_digest=?,semantic_json=?,updated_at_utc=? WHERE id=?",
+                (len(predictions), blob_digest, semantic_hash, semantic_json, timestamp, prediction_run_id))
             connection.execute("UPDATE jobs SET status='succeeded',updated_at_utc=? WHERE id=? AND lease_generation=?",
                                (timestamp, run_id, lease.generation))
             connection.execute('DELETE FROM execution_lease WHERE singleton=1 AND job_id=? AND generation=?',

@@ -49,9 +49,67 @@ temporary mock blob.
 
 The first test run failed at pytest's default machine temp directory due to
 Windows access denial. It was not recorded as product RED; the successful
-workspace-local rerun above is the test result. Two tests pass because safeguards
-were already implemented by earlier tasks. T030 remains unchecked until its
-lineage cases pass with T031/T032 implementation. Human review remains pending.
+workspace-local rerun above is the test result. Two tests passed because
+safeguards were already implemented by earlier tasks. At that T030 handoff, the
+lineage cases awaited T031/T032; the current implementation now passes them.
+Human review remains pending.
 
-**Next step:** execute T031/T032 against this test file, preserving the semantic
-canonicalization and immutable-history requirements in the spec.
+**At the time of the T030 RED run, next step:** implement T031/T032 against this
+test file, preserving semantic canonicalization and immutable history.
+
+## T031 implementation and verification — 2026-12-09
+
+Implemented the additive lineage schema and persistence behavior. The repository
+already used a file named `V003__model_registry_predictions.sql`; replacing or
+renaming it would break databases that recorded that migration. The requested
+`V003__artifact_lineage.sql` is therefore additive and the migration runner
+orders the existing registry schema before it. Both filenames are recorded
+separately, so existing pipeline databases can apply the new schema once.
+
+The new schema stores immutable base/calibrator artifact versions, digest and
+manifest blob references, parent references, immutable activation history and
+per-prediction semantic JSON/digest snapshots. Base model registration publishes
+its artifact version and release in one SQLite transaction; only one base
+detector is allowed, while calibrators are additive, content-hash checked and
+must reference that base. Existing model and release identities remain
+immutable. Native model loading now checks both content-addressed blobs and the
+published bundle before deserialization.
+
+Activation uses `BEGIN IMMEDIATE`, compares the caller's expected revision,
+records the prior/new release, and updates the active pointer in the same
+transaction. Rollback is a new activation-history revision and requires the
+target release to have been active previously. Historical prediction snapshots
+and result blobs are not updated by activation or rollback.
+
+Semantic prediction digests use canonical UTF-8 JSON, sorted object keys,
+normalized UTC timestamps, finite values and stable record ordering. Creation
+timestamps, job/run/retry IDs and durations are excluded. The digest and
+canonical semantic document are committed atomically with prediction rows and
+the result blob reference. Stored replay verifies the referenced blob and
+recomputes the snapshot digest. T030 fixtures were corrected to seed a stored
+prediction snapshot and to represent calibrators as child versions of the one
+base model; their integrity assertions remain intact.
+
+Verification used uv **0.13.8**, Python **3.14.10**, pytest **9.2.0** and the
+locked environment; no dependency was added. Commands and results:
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t031 backend/tests/csv_pipeline/test_lineage.py backend/tests/csv_pipeline/test_registry.py -q
+# 16 passed
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t031 backend/tests/csv_pipeline --ignore=backend/tests/csv_pipeline/test_actual_model.py -q
+# 196 passed
+uv run --locked ruff check backend/src/fraudlens/csv_pipeline/lineage.py backend/src/fraudlens/csv_pipeline/repository.py backend/src/fraudlens/csv_pipeline/registry.py backend/tests/csv_pipeline/test_lineage.py backend/tests/csv_pipeline/test_storage.py
+# All checks passed
+git diff --check
+# passed
+```
+
+The required actual-model lane was excluded because the approved original model
+and manifest are still unavailable; no model or labels were opened. These
+synthetic artifact tests do not establish original-model readiness. T030 and
+T031 are complete. T032 lineage resolution/API/CLI, T021/T028 original-model
+checks, and human review remain open.
+
+**Next step:** execute T032 to provide safe resolved lineage and reproduce CLI
+behavior, then verify its HTTP/API contract and historical replay path.

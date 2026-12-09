@@ -176,7 +176,17 @@ def register_model(
         artifact_key = manifest_sha
         destination = blobs.root / "models" / artifact_key
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists():
+        if destination.exists():
+            try:
+                if (
+                    not destination.is_dir()
+                    or (destination / "model.txt").read_bytes() != model_bytes
+                    or (destination / "manifest.json").read_bytes() != manifest_bytes
+                ):
+                    raise RegistryError("published model bundle failed integrity verification")
+            except OSError as exc:
+                raise RegistryError("published model bundle is unavailable") from exc
+        else:
             with tempfile.TemporaryDirectory(prefix=".model-", dir=destination.parent) as temp:
                 staging = Path(temp) / "bundle"
                 staging.mkdir()
@@ -232,9 +242,51 @@ def activate_release(
 ) -> int:
     """Compare-and-swap the local active-release pointer."""
     try:
-        return repository.activate_release(release_id, expected_revision=expected_revision)
+        return repository.activate_release(
+            release_id, expected_revision=expected_revision, operation="activate"
+        )
     except Exception as exc:
         raise RegistryConflict("active release revision or identity conflicts") from exc
+
+
+def rollback_release(
+    repository: CsvPipelineRepository, release_id: str, *, expected_revision: int
+) -> int:
+    """Move the active pointer to a verified prior release as a new revision."""
+    try:
+        if repository.get_release(release_id) is None:
+            raise KeyError("release_not_found")
+        return repository.activate_release(
+            release_id, expected_revision=expected_revision, operation="rollback"
+        )
+    except Exception as exc:
+        raise RegistryConflict("rollback target or active revision conflicts") from exc
+
+
+def register_calibrator(
+    repository: CsvPipelineRepository,
+    *,
+    artifact_id: str,
+    artifact_bytes: bytes,
+    manifest_bytes: bytes,
+    expected_artifact_sha256: str,
+    expected_manifest_sha256: str,
+    parent_model_id: str,
+    metadata: dict[str, object],
+) -> dict[str, object]:
+    """Register an additive immutable calibrator version under its base model."""
+    try:
+        return repository.register_calibrator_version(
+            artifact_id=artifact_id,
+            artifact_bytes=artifact_bytes,
+            manifest_bytes=manifest_bytes,
+            expected_artifact_sha256=expected_artifact_sha256,
+            expected_manifest_sha256=expected_manifest_sha256,
+            parent_model_id=parent_model_id,
+            metadata=metadata,
+        )
+    except Exception as exc:
+        raise RegistryError("calibrator artifact could not be verified and registered") from exc
 
 
 def load_release_predictor(blobs: BlobStore, release: dict[str, object]):
@@ -253,6 +305,11 @@ def load_release_predictor(blobs: BlobStore, release: dict[str, object]):
         or release["protocol_sha256"] != PROTOCOL_SHA256
     ):
         raise RegistryError("registered artifact is not the selected approved model")
+    try:
+        blobs.verify(str(release["model_blob_digest"]))
+        blobs.verify(str(release["manifest_blob_digest"]))
+    except (BlobIntegrityError, ValueError) as exc:
+        raise RegistryError("registered artifact integrity verification failed") from exc
     path = blobs.root / "models" / str(release["artifact_key"])
     trusted = TrustedArtifact(
         MANIFEST_SHA256,
