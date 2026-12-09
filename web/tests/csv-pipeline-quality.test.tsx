@@ -253,27 +253,28 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('recovers the saved job after remount and renders row values as text', async () => {
+  it('starts fresh after reopening instead of restoring a successful report', async () => {
     window.localStorage.setItem('fraudlens.csvPipeline.lastJobId', job.job_id);
-    const succeededJob = { ...job, status: 'succeeded', dataset_id: report.dataset_id };
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith(`/jobs/${job.job_id}`)) return jsonResponse(succeededJob);
-      if (url.endsWith('/quality')) return jsonResponse(report);
-      if (url.includes('/rows?')) return jsonResponse({
-        ...rowPage,
-        items: [{ ...rowPage.items[0], event_id: 'txn-1' }],
-        total: 1,
-      });
-      throw new Error(`unexpected request ${url}`);
-    });
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const app = renderDataPage();
     await settle();
-    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith(`/jobs/${job.job_id}`))).toBe(true);
-    expect(app.textContent).toContain('Quality report');
-    expect(app.querySelector('script')).toBeNull();
-    expect(app.querySelector('td')?.textContent).toContain('txn-1');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(app.textContent).toContain('Choose a CSV file');
+    expect(app.textContent).not.toContain('Quality report');
+    expect(window.localStorage.getItem('fraudlens.csvPipeline.lastJobId')).toBeNull();
+  });
+
+  it('starts fresh after reopening instead of restoring a failed job', async () => {
+    window.localStorage.setItem('fraudlens.csvPipeline.lastJobId', job.job_id);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const first = renderDataPage();
+    await settle();
+    expect(first.textContent).toContain('Choose a CSV file');
+    expect(first.textContent).not.toContain('Processing failed');
+    expect(window.localStorage.getItem('fraudlens.csvPipeline.lastJobId')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('turns malformed API JSON and hostile error messages into safe accessible text', async () => {

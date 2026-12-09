@@ -1,4 +1,4 @@
-import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, type CsvJob, type CsvRowPage, type QualityReport } from './contracts';
+import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage } from './contracts';
 
 const API = '/api/csv-pipeline/v1';
 const CLIENT_HEADER = 'csv-ui-v1';
@@ -21,6 +21,10 @@ const safeMessages: Record<string, string> = {
   storage_unavailable: 'CSV processing is temporarily unavailable. Try again shortly.',
   not_found: 'The saved CSV result is no longer available.',
   job_not_retryable: 'This CSV job cannot be retried.',
+  scoring_ineligible: 'Preparation is incomplete or its coverage does not permit scoring.',
+  model_unavailable: 'The approved model is unavailable; no scores were produced.',
+  pipeline_unavailable: 'The approved model runtime is unavailable; no scores were produced.',
+  not_ready: 'This result is not ready to display.',
 };
 
 function key(): string {
@@ -118,4 +122,25 @@ export async function retryCsvJob(jobId: string, idempotencyKey = key()): Promis
       !['queued', 'running', 'succeeded', 'failed', 'blocked'].includes(String(receipt.status)) ||
       !(receipt.dataset_id === null || typeof receipt.dataset_id === 'string')) throw new CsvPipelineApiError('invalid_response');
   return receipt as { job_id: string; status: string; dataset_id: string | null };
+}
+
+export async function createPreparation(datasetId: string, coverage: { coverage_start_utc: string; coverage_end_utc: string; continuous: boolean }, idempotencyKey = key()): Promise<{ job_id: string; run_id: string; status: string }> {
+  const value = await request(`/datasets/${encodeURIComponent(datasetId)}/preparations`, { method: 'POST', headers: { ...mutationHeaders(idempotencyKey, 'application/json'), 'Origin': window.location.origin }, body: JSON.stringify({ ...coverage, synthetic: true }) });
+  if (!recordObject(value) || Object.keys(value).length !== 3 || typeof value.job_id !== 'string' || typeof value.run_id !== 'string' || typeof value.status !== 'string') throw new CsvPipelineApiError('invalid_response');
+  return value as { job_id: string; run_id: string; status: string };
+}
+function recordObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
+export async function getPreparation(runId: string): Promise<PreparationRun> { return decodePreparationRun(await request(`/runs/${encodeURIComponent(runId)}`)); }
+export async function getFeaturePage(runId: string, offset = 0, limit = 100): Promise<FeatureRecordPage> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new CsvPipelineApiError('invalid_response');
+  return decodeFeaturePage(await request(`/runs/${encodeURIComponent(runId)}/features?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`));
+}
+export async function requestPredictions(runId: string, releaseId: string, idempotencyKey = key()): Promise<{ job_id: string; run_id: string; prediction_run_id: string; status: string }> {
+  const value = await request(`/runs/${encodeURIComponent(runId)}/predictions`, { method: 'POST', headers: { ...mutationHeaders(idempotencyKey, 'application/json'), 'Origin': window.location.origin }, body: JSON.stringify({ release_id: releaseId }) });
+  if (!recordObject(value) || Object.keys(value).length !== 4 || typeof value.job_id !== 'string' || typeof value.run_id !== 'string' || typeof value.prediction_run_id !== 'string' || typeof value.status !== 'string') throw new CsvPipelineApiError('invalid_response');
+  return value as { job_id: string; run_id: string; prediction_run_id: string; status: string };
+}
+export async function getPredictions(predictionRunId: string, offset = 0, limit = 100): Promise<PredictionPage> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new CsvPipelineApiError('invalid_response');
+  return decodePredictionPage(await request(`/prediction-runs/${encodeURIComponent(predictionRunId)}/predictions?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`));
 }

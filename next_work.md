@@ -1,3 +1,18 @@
+## Feature 008 CSV page fresh-open reset — 2026-12-09
+
+The user clarified that both failed and successful prior jobs should reset on reload. `QualityPanel` now starts with no restored job and clears the legacy `localStorage` pointer on mount. Upload results and retries still work for the active page session, but job IDs are not persisted, so reopening `/data` starts at “Choose a CSV file.” The user's `clean.csv` report remains valid: 3 accepted, 0 rejected, 0 duplicates. See [reset evidence](evidence/tasks/csv-quality-failed-reload-reset.md) and [request](prompts/development/2026-12-09-csv-quality-failed-reload-reset.md).
+
+Verification: intended RED showed that both successful and failed job IDs were restored. Focused quality tests passed **12**, full web tests **307 across 21 files**, typecheck/build and `git diff --check` passed. Vite reported a large Three.js chunk advisory. The running Data page returned HTTP 200; API health returned 200 and queue size was 0. API, worker and Vite remain running at `http://127.0.0.1:5173/data`.
+
+T016's former reload-recovery behavior is no longer implemented per the user's latest preference and remains open for interactive review/reconciliation. **One concrete next step:** reload `/data` and confirm it now opens at the CSV upload prompt.
+
+## Feature 008 Phase 4 US2 prediction UI — 2026-12-09
+
+T026 tests and T027 frontend implementation are recorded in [prediction UI evidence](evidence/tasks/csv-mlops-m2-prediction-ui.md). T026 is complete: its intended-RED import failure was observed and the focused suite passed 5 tests. The full web suite passed **306 tests across 21 files**; TypeScript check and production build passed. The Data page now connects successful quality datasets to explicit UTC coverage preparation, paginated feature inspection, warm-up/rejection eligibility messaging, and raw-only prediction display with pinned threshold, release identity and human-review wording.
+
+T027 is partially implemented and remains open: the backend does not implement the API contract's `GET /releases`, so the Data page cannot discover a trusted active release. Scoring stays disabled without a server-provided release ID; no free-form model path or fake score is presented. T021/B1/B3/B4 still block original artifact/runtime verification, and no model, calibration data or labels were accessed. T028/T029, T016 browser/resource and second-contributor checks remain open. No human review or interactive browser test was performed.
+
+**One concrete next step:** implement safe active-release discovery on the backend contract, then wire Data page release readiness and exercise preparation/raw-score/model-blocked flows in a browser when the approved model receipt is available.
 ## Feature 008 Phase 4 US2 registry and prediction persistence ? 2026-12-09
 
 T024 and T025 are implemented on `feature/csv-mlops-pipeline`. T024 adds operator CLI registration/activation with independent artifact pins, verified content-addressed model/manifest storage, immutable releases, and revision-checked active selection. T025 adds frozen prediction-run snapshots, queue/recovery lifecycle, model-gated worker scoring, atomic DB/blob publication, immutable prediction rows, and paginated read endpoints. Synthetic parser/predictor doubles validate software behavior only. See [T024/T025 evidence](evidence/tasks/csv-mlops-m2-registry-predictions.md) and [implementation request](prompts/development/2026-12-09-csv-mlops-m2-registry-predictions.md).

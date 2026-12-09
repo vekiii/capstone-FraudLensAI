@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react';
+import { createPreparation, getCsvJob, getFeaturePage, getPreparation, getPredictions, requestPredictions, CsvPipelineApiError } from './api';
+import type { FeatureRecordPage, PredictionPage, PreparationRun } from './contracts';
+
+type Props = { datasetId: string | null; releaseId?: string | null; runId?: string | null; predictionRunId?: string | null; qualityRejectedCount?: number };
+const MAX_SOURCE_ROWS = 100_000;
+const PAGE_SIZE = 100;
+
+export function PredictionPanel({ datasetId, releaseId = null, runId: initialRunId = null, predictionRunId: initialPredictionId = null, qualityRejectedCount = 0 }: Props) {
+  const [coverageStart, setCoverageStart] = useState('');
+  const [coverageEnd, setCoverageEnd] = useState('');
+  const [continuous, setContinuous] = useState(true);
+  const [runId, setRunId] = useState<string | null>(initialRunId);
+  const [predictionRunId, setPredictionRunId] = useState<string | null>(initialPredictionId);
+  const [run, setRun] = useState<PreparationRun | null>(null);
+  const [features, setFeatures] = useState<FeatureRecordPage | null>(null);
+  const [predictions, setPredictions] = useState<PredictionPage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { setRunId(initialRunId); setPredictionRunId(initialPredictionId); }, [initialRunId, initialPredictionId]);
+  useEffect(() => {
+    if (!runId) return;
+    let live = true;
+    void getPreparation(runId).then(async (value) => {
+      if (!live) return;
+      setRun(value);
+      if (value.status === 'complete' || value.status === 'incomplete') {
+        const page = await getFeaturePage(runId, 0, PAGE_SIZE);
+        if (live) setFeatures(page);
+      }
+      if (value.scoring_eligible && value.counts.scoreable_count > 0 && predictionRunId) {
+        const page = await getPredictions(predictionRunId, 0, PAGE_SIZE);
+        if (live) setPredictions(page);
+      } else if (!value.scoring_eligible) {
+        setPredictions(null);
+      }
+    }).catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Preparation could not be loaded.'); });
+    return () => { live = false; };
+  }, [runId, predictionRunId]);
+
+  async function prepare() {
+    if (!datasetId || !coverageStart || !coverageEnd) return;
+    setBusy(true); setError(null); setRun(null); setFeatures(null); setPredictions(null);
+    try {
+      const receipt = await createPreparation(datasetId, { coverage_start_utc: coverageStart, coverage_end_utc: coverageEnd, continuous });
+      setRunId(receipt.run_id);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Preparation could not be accepted.'); }
+    finally { setBusy(false); }
+  }
+  async function score() {
+    if (!runId || !releaseId || !run?.scoring_eligible || run.counts.scoreable_count < 1) return;
+    setBusy(true); setError(null);
+    try {
+      const receipt = await requestPredictions(runId, releaseId);
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const job = await getCsvJob(receipt.job_id);
+        if (job.status === 'succeeded') { setPredictionRunId(receipt.prediction_run_id); return; }
+        if (job.status === 'failed' || job.status === 'blocked') {
+          throw new CsvPipelineApiError(job.reason === 'MODEL_UNAVAILABLE' ? 'model_unavailable' : 'pipeline_unavailable');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      setError('Model scoring has not completed within the 120-second stage deadline. No partial scores are displayed.');
+    }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'The approved model is unavailable; no scores were produced.'); }
+    finally { setBusy(false); }
+  }
+  async function pagePredictions(offset: number) {
+    if (!predictionRunId || !predictions) return;
+    setBusy(true);
+    try { setPredictions(await getPredictions(predictionRunId, offset, predictions.limit)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Predictions could not be loaded.'); }
+    finally { setBusy(false); }
+  }
+  async function pageFeatures(offset: number) {
+    if (!runId || !features) return;
+    setBusy(true);
+    try { setFeatures(await getFeaturePage(runId, offset, features.limit)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Feature records could not be loaded.'); }
+    finally { setBusy(false); }
+  }
+
+  const ineligible = Boolean(run && (!run.scoring_eligible || run.counts.rejected_count > 0 || !run.coverage.continuous || run.counts.accepted_count === 0));
+  return <section className="section-block csv-prediction-panel" aria-labelledby="csv-prediction-title">
+    <h2 id="csv-prediction-title">Preparation and batch scoring</h2>
+    <p>Declare the complete observation coverage. Timestamp gaps cannot establish whether transactions are missing; this declaration is your coverage assertion.</p>
+    <p>CSV limits: 10 MiB, {MAX_SOURCE_ROWS.toLocaleString()} source records, and 64 KiB per decoded field. Results are paginated in pages of up to 500 rows.</p>
+    {datasetId && <form onSubmit={(event) => { event.preventDefault(); void prepare(); }}>
+      <label htmlFor="csv-coverage-start">Coverage starts (ISO 8601 with UTC offset)</label><input id="csv-coverage-start" type="text" placeholder="2024-01-01T00:00:00Z" value={coverageStart} onChange={(event) => setCoverageStart(event.target.value)} required />
+      <label htmlFor="csv-coverage-end">Coverage ends (ISO 8601 with UTC offset)</label><input id="csv-coverage-end" type="text" placeholder="2024-01-03T00:00:00Z" value={coverageEnd} onChange={(event) => setCoverageEnd(event.target.value)} required />
+      <label><input type="checkbox" checked={continuous} onChange={(event) => setContinuous(event.target.checked)} /> I confirm the declared coverage is continuous</label>
+      <button type="submit" disabled={busy}>Prepare features</button>
+    </form>}
+    {error && <p role="alert">{error}</p>}
+    {qualityRejectedCount > 0 && <p>Partial data remains available for row inspection; {qualityRejectedCount} rejected row(s) mean scoring is blocked until corrected.</p>}
+    {run && <div aria-live="polite">
+      <h3>Coverage declaration</h3><p>{run.coverage.coverage_start_utc} through {run.coverage.coverage_end_utc}; continuous coverage: {run.coverage.continuous ? 'confirmed' : 'not confirmed'}.</p>
+      <p>{run.counts.accepted_count} accepted; {run.counts.rejected_count} rejected; {run.counts.feature_count} features; {run.counts.warmup_count} warm-up; {run.counts.scoreable_count} scoreable.</p>
+      {run.counts.scoreable_count === 0 && <p>0 predictions during warm-up. The first 24 hours are retained for inspection and are not scored.</p>}
+      {features && <><h4>Prepared source records</h4><div className="table-scroll"><table><caption>Prepared source records</caption><thead><tr><th scope="col">Source row</th><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Feature status</th><th scope="col">Feature values</th></tr></thead><tbody>{features.items.map((item) => <tr key={`${item.record_number}-${item.event_id}`}><th scope="row">{item.record_number}</th><td>{item.event_id}</td><td>{item.occurred_at_utc}</td><td>{item.warmup ? 'Warm-up; no prediction' : item.is_scoreable ? 'Scoreable feature' : 'Not scoreable'}</td><td><details><summary>View 11 features</summary><dl>{Object.entries(item.features).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl></details></td></tr>)}</tbody></table></div><nav aria-label="Prepared record pages"><button type="button" disabled={busy || features.offset === 0} onClick={() => void pageFeatures(Math.max(0, features.offset - features.limit))}>Previous records</button><span>{features.total ? features.offset + 1 : 0}–{Math.min(features.offset + features.items.length, features.total)} of {features.total}</span><button type="button" disabled={busy || features.offset + features.limit >= features.total} onClick={() => void pageFeatures(features.offset + features.limit)}>Next records</button></nav></>}
+      {ineligible && <p>Preparation is incomplete; scoring is blocked. Rows and feature records remain available for inspection.</p>}
+      {!releaseId && !ineligible && run.counts.scoreable_count > 0 && <p>The approved model release is unavailable. No prediction request has been sent; no scores are shown.</p>}
+      {releaseId && !ineligible && run.counts.scoreable_count > 0 && <button type="button" onClick={() => void score()} disabled={busy}>Request raw model scores</button>}
+    </div>}
+    {predictions && <div><h3>Predictions</h3><p>Immutable release: {predictions.items[0]?.release_id ?? releaseId}; release identity is snapshotted for this run.</p>
+      <p>Raw score only. Calibration unavailable; calibrated score is not provided. A score at or above the pinned raw threshold is recommended for analyst review. A human analyst makes the final decision.</p>
+      {predictions.items.length === 0 ? <p>No prediction rows on this page.</p> : <div className="table-scroll"><table><caption>Raw model predictions</caption><thead><tr><th>Source record</th><th>Event ID</th><th>Raw score</th><th>Threshold</th><th>Review recommendation</th><th>Model / release</th></tr></thead><tbody>{predictions.items.map((item) => <tr key={item.prediction_id}><th>{item.source_record_number}</th><td>{item.event_id}</td><td>{item.raw_risk_score.toFixed(6)}</td><td>{item.raw_threshold}</td><td>{item.review_status === 'review_recommended' ? 'Analyst review recommended' : 'Below review threshold'}</td><td>{item.model_id} / {item.release_id}</td></tr>)}</tbody></table></div>}
+      <nav aria-label="Prediction pages"><button type="button" disabled={busy || predictions.offset === 0} onClick={() => void pagePredictions(Math.max(0, predictions.offset - predictions.limit))}>Previous predictions</button><span>{predictions.total ? predictions.offset + 1 : 0}–{Math.min(predictions.offset + predictions.items.length, predictions.total)} of {predictions.total}</span><button type="button" disabled={busy || predictions.offset + predictions.limit >= predictions.total} onClick={() => void pagePredictions(predictions.offset + predictions.limit)}>Next predictions</button></nav>
+    </div>}
+  </section>;
+}

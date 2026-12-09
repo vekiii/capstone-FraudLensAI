@@ -22,14 +22,16 @@ function failureText(job: CsvJob): string {
   return job.reason ? SAFE_FAILURES[job.reason] ?? 'The CSV job failed a quality check.' : 'The CSV job failed a quality check.';
 }
 
-export function QualityPanel() {
-  const [jobId, setJobId] = useState<string | null>(() => window.localStorage.getItem(LAST_JOB_KEY));
+export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: string, rejectedCount: number) => void }) {
+  const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<CsvJob | null>(null);
   const [quality, setQuality] = useState<QualityReport | null>(null);
   const [rows, setRows] = useState<CsvRowPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => { window.localStorage.removeItem(LAST_JOB_KEY); }, []);
 
   useEffect(() => {
     if (!jobId) return;
@@ -48,6 +50,7 @@ export function QualityPanel() {
           if (!live) return;
           setQuality(report);
           setRows(page);
+          onDatasetReady?.(report.dataset_id, report.counts.rejected_count);
         } else if (current.status === 'queued' || current.status === 'running') {
           timer = setTimeout(poll, 1000);
         } else if (current.status === 'failed' || current.status === 'blocked') {
@@ -73,7 +76,6 @@ export function QualityPanel() {
     setRows(null);
     try {
       const receipt = await uploadCsv(file);
-      window.localStorage.setItem(LAST_JOB_KEY, receipt.job_id);
       setJob(null);
       setJobId(receipt.job_id);
       setRefresh((value) => value + 1);
