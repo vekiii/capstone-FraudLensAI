@@ -363,3 +363,100 @@ Existing React SSR/EDA act warnings and the large Three.js build-chunk warning
 remain nonfatal; no monitoring failure was suppressed. These are fixture/jsdom
 checks, not browser review, actual-model validation or second-person reproduction.
 T021/T028/T029/T035/T037/B2/T042/T044 remain open as previously recorded.
+# T050 — Controlled drift/recovery supplement; browser gate OPEN (2026-12-09)
+
+T049 implementation is committed as `050c329`. T050 is **partial and remains
+unchecked**: the following measurements use the real API via FastAPI TestClient
+(ASGI, not a browser or live TCP server) and separate worker processes. The
+computer-use skill requires `node_repl`/`@oai/sky`; discovery confirmed no
+`node_repl` or interactive browser tool in this session. No browser-control
+fallback was used. No screenshots, browser rendering, browser timing, human
+review or second contributor reproduction are claimed.
+
+## Reproduction and actual observations
+
+The committed [recovery harness](csv-mlops-m5-recovery-check.py) creates a fresh
+ignored root, isolated database/blob directory, 3 deterministic invented CSV
+batches and an explicit fixture approval/vocabulary receipt. No production DB,
+user server, original model, label partition or existing source is modified.
+The [decoder check](csv-mlops-m5-decode-check.mjs) then passes the actual API
+JSON through the production frontend decoders under Node's built-in TypeScript
+support. It supplements jsdom; it does not render the UI.
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+$env:PYTHONPATH='backend/src'
+uv run --locked python evidence/tasks/csv-mlops-m5-recovery-check.py
+# Passed. Output root .cache/t050-t4r6u3px; full safe receipts and summary.json.
+node evidence/tasks/csv-mlops-m5-decode-check.mjs .cache/t050-t4r6u3px
+# stable / shifted / operations: production frontend decoder accepted actual API receipt.
+uv run --locked ruff check evidence/tasks/csv-mlops-m5-recovery-check.py
+# Passed.
+git check-ignore .cache/t050-t4r6u3px/pipeline.sqlite .cache/t050-t4r6u3px/stable.json .cache/t050-t4r6u3px/blobs
+# All ignored. No generated DB/blob/report is committed.
+```
+
+Each batch: **1001 accepted, 0 rejected, 0 duplicates; 1001 features; 1 warm-up;
+1000 eligible**. First event is 2024-01-01T00:00:00Z and the remaining 1000 are
+2024-01-03T00:00:00Z; continuous coverage declares that full interval. Unique
+account pairs and equal-time exclusion leave all historical feature values at
+zero. Reference/stable amount is 1; shifted amount is 100. Both currencies USD,
+format TRANSFER. This deliberately changes only the current amount log feature;
+it does not promise a shift in all fields or predictive effectiveness.
+
+| Field group | Identical target distance | Shifted target distance |
+|---|---:|---:|
+| Eight historical numeric features | 0 each | 0 each |
+| current_amount_paid_log1p | 0 | 1 |
+| current_payment_currency | 0 | 0 |
+| current_payment_format | 0 | 0 |
+
+Stable warning=false; shifted warning=true. Missing, unknown and rejection rates
+all 0, deltas 0; no rate warnings. Reference and each target have 1000 eligible
+samples. `drift-policy-v1` SHA-256:
+`a1d2b87c2af15bacf5506bcf826fcea5b59179e8400e609b8e6b596850a8b70f`.
+Version tuple: `csv-transactions-v1` / `csv-cleaning-v1` /
+`hi-small-temporal-v1`; model/calibration IDs and hashes null (data only).
+Reference digest:
+`52e711d0e109b62267613749d100018f74e58cde129c04d59c0f314a8ae2fbb4`.
+Stable semantic report digest:
+`c1b6c986fef309c96a93537e52e53a7576fd5ef0af9825faef753d6b87f96b73`.
+Shifted report digest:
+`8ed014eb99840cdd3a21c152745085a2f82dbd45d8f12f65a01c83300269a1d3`.
+
+Recovery observed: submit shifted request with no worker => queued/no report;
+owned subprocess claims it => running/no report; terminate only that PID, close
+the API instance, wait **61 actual seconds**, create another API instance and
+restart CLI worker against the same persistent root. It finishes **attempt 2**
+with one immutable published report. Queue 0; retried jobs 1;
+`error_counts={"LEASE_EXPIRED":1}`. Stable report before/after restart is exactly
+equal, including its semantic digest. No synthetic clock advance or lease-duration
+change was used. All owned processes exited; no user process was stopped.
+
+Observed stage totals: quality 3 attempts / 4.862979054450989s; preparation 3 /
+4.627011716365814s; monitoring 3 / 65.3559923171997s. Monitoring total includes the
+expired attempt and downtime; it is not an inference latency benchmark. An
+initial harness run detected a marker-publication race (file existed before its
+contents were visible); its child was terminated in `finally`. Marker publication
+was made atomic and a fresh isolated run produced the successful receipts above.
+No production code was changed by that harness correction.
+
+Delayed-label execution was **not authorized or performed**. Both reports have
+`performance_unavailable`, `reason=approved_labels_unavailable`, `metrics=null`.
+No accuracy, label join, detector fit, mapping fit or release promotion occurred.
+Original-model/score-monitoring positives remain gated by approved artifacts;
+existing T037/B2/T042/T044 remain unresolved.
+
+## Remaining browser/human check to close T050
+
+With an available browser runtime, use an isolated persistent database and the
+same deterministic batch construction: upload/prepare reference and identical/
+shifted batches, register the explicit reference through the CLI, and submit
+comparisons on Data. Verify counts, policy/version, tables and warnings visually;
+stop only the owned worker, observe queued/running UI with no fabricated report,
+reload during the drill (reselect/upload the source as the page's fresh-session
+policy requires), restart the worker after lease expiry, and confirm the UI
+updates to the immutable recovered report. Capture actual browser steps/results
+and any human review here. Do not replace these observations with the existing
+17 jsdom tests or decoder acceptance. Keep delayed performance unavailable until
+its separately frozen authorization is resolved. No Phase 8 task was started.

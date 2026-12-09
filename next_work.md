@@ -1,3 +1,24 @@
+## Feature 008 T050 measured API recovery; browser gate open — 2026-12-09
+
+T049 is committed as `050c329`. T050's isolated API/worker supplement passed:
+1001 accepted per batch, 1 warm-up, 1000 eligible; identical distributions have
+distance 0 for all 11 features; amount shift gives distance 1 for current log
+amount (others 0), warning true. An owned lease holder was terminated; after
+61 real seconds and API/worker restart, attempt 2 succeeded, queue returned to 0,
+one lease expiry/retry was recorded, and the earlier immutable report survived.
+Production frontend decoders accepted the actual stable/shifted/operations JSON.
+See [M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md) and its reproducible
+API/process/decoder harnesses. Generated inputs/DBs/receipts remain ignored.
+
+T050 remains unchecked: no interactive browser runtime/node_repl is available;
+these are not browser drills or human/peer reproduction. No actual label reads,
+evaluation, scoring, fitting or promotion occurred. Delayed performance stays
+unavailable; T037/B2/T042/T044 and original-model gates remain open.
+
+**Next step:** execute the documented real-browser reference/shift and worker
+recovery drill using an isolated persistent root, record observations/review,
+then assess T050 completion. Do not begin Phase 8 without a new request.
+
 ## Feature 008 T049 complete; T050 browser check pending — 2026-12-09
 
 Monitoring UI is integrated into Data with strict aggregate decoders, explicit
