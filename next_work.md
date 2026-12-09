@@ -1,3 +1,16 @@
+## Feature 008 US4 T039/T040 progress ? 2026-12-09
+
+T039 is complete as an intended-RED test-writing task. The fixed calibration
+contract tests are in [test_calibration.py](backend/tests/csv_pipeline/test_calibration.py):
+9 failures all resolve to the not-yet-implemented `calibration.py` module;
+collection succeeded and Ruff passed. T040 is next: add frozen protocol and
+restricted-dataset/exclusion validation plus scoped V004 persistence. B2 remains
+unresolved; do not open labels or run calibration/evaluation. See
+[M4 calibration evidence](evidence/tasks/csv-mlops-m4-calibration.md).
+
+**One concrete next step:** implement and test T040 protocol validation and V004
+storage, without accessing actual model or label inputs.
+
 Calibration readiness T037 remains open: B2 has no approved independent fit/eval
 pair, provenance/exclusion manifests, or evaluation authorization. The method
 parameters, eligibility, metrics, bins, activation rules, and authorization
