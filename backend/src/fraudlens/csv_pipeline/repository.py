@@ -1012,6 +1012,172 @@ class CsvPipelineRepository:
             ).fetchall()
         return tuple(dict(row) for row in rows)
 
+    def freeze_calibration_protocol(
+        self,
+        protocol: object,
+        *,
+        fit_prediction_sha256: str,
+        eval_prediction_sha256: str,
+        fit_target_ids: Sequence[str] | set[str],
+        eval_target_ids: Sequence[str] | set[str],
+        base_fit_selection_ids: Sequence[str] | set[str],
+        consumed_target_ids: Sequence[str] | set[str] = (),
+        reused_validation_ids: Sequence[str] | set[str] = (),
+    ) -> dict[str, object]:
+        """Persist a method-level protocol and pre-label prediction receipts.
+
+        This stores only caller-supplied digests and the label-free protocol
+        document. It never opens prediction or label files.
+        """
+        self._require_initialized()
+        from fraudlens.csv_pipeline.calibration_protocol import (
+            FrozenCalibrationProtocol,
+            reject_consumed_targets,
+            validate_partition_ids,
+        )
+
+        if not isinstance(protocol, FrozenCalibrationProtocol):
+            raise TypeError('a frozen calibration protocol is required')
+        validate_partition_ids(
+            fit_target_ids=fit_target_ids,
+            eval_target_ids=eval_target_ids,
+            base_fit_selection_ids=base_fit_selection_ids,
+        )
+        reject_consumed_targets(
+            target_ids=set(fit_target_ids) | set(eval_target_ids),
+            consumed_target_ids=consumed_target_ids,
+            reused_validation_ids=reused_validation_ids,
+        )
+
+        def _identity_digest(values: Sequence[str] | set[str]) -> str:
+            payload = json.dumps(sorted(values), ensure_ascii=True, separators=(',', ':'))
+            return hashlib.sha256(payload.encode('ascii')).hexdigest()
+
+        fit_ids_digest = _identity_digest(fit_target_ids)
+        eval_ids_digest = _identity_digest(eval_target_ids)
+        exclusion_digest = _identity_digest(base_fit_selection_ids)
+        digests = {
+            'fit_prediction_sha256': fit_prediction_sha256,
+            'eval_prediction_sha256': eval_prediction_sha256,
+            'fit_target_ids_sha256': fit_ids_digest,
+            'eval_target_ids_sha256': eval_ids_digest,
+            'base_exclusion_sha256': exclusion_digest,
+        }
+        if any(not isinstance(value, str) or _DIGEST_RE.fullmatch(value) is None
+               for value in digests.values()):
+            raise ValueError('calibration receipt digests must be lowercase SHA-256')
+        if fit_prediction_sha256 == eval_prediction_sha256:
+            raise ValueError('fit and evaluation prediction receipts must be distinct')
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            try:
+                connection.execute(
+                    'INSERT INTO calibration_protocols '
+                    '(protocol_id,protocol_digest,protocol_json,fit_prediction_sha256,'
+                    'eval_prediction_sha256,fit_target_ids_sha256,eval_target_ids_sha256,'
+                    'base_exclusion_sha256,state,created_at_utc) '
+                    "VALUES (?,?,?,?,?,?,?,?, 'frozen',?)",
+                    (protocol.protocol_id, protocol.protocol_digest,
+                     json.dumps(protocol.to_document(), sort_keys=True, separators=(',', ':')),
+                     fit_prediction_sha256, eval_prediction_sha256,
+                     fit_ids_digest, eval_ids_digest, exclusion_digest, now),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise RepositoryError('calibration protocol is immutable or conflicts') from exc
+        return {
+            'protocol_id': protocol.protocol_id,
+            'protocol_digest': protocol.protocol_digest,
+            **digests,
+            'state': 'frozen',
+        }
+
+    def authorize_calibration_evaluation(
+        self, protocol: object, authorization_record: dict[str, object]
+    ) -> dict[str, str]:
+        """Record one explicit authorization receipt bound to the frozen inputs."""
+        self._require_initialized()
+        from fraudlens.csv_pipeline.calibration_protocol import (
+            FrozenCalibrationProtocol,
+            require_execution_authorization,
+        )
+
+        if not isinstance(protocol, FrozenCalibrationProtocol):
+            raise TypeError('a frozen calibration protocol is required')
+        require_execution_authorization(protocol, authorization_record)
+        reference = authorization_record['reference']
+        authorization_sha256 = authorization_record['authorization_sha256']
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            frozen = connection.execute(
+                'SELECT protocol_digest,fit_prediction_sha256,eval_prediction_sha256 '
+                'FROM calibration_protocols WHERE protocol_id=?',
+                (protocol.protocol_id,),
+            ).fetchone()
+            if (frozen is None or frozen['protocol_digest'] != protocol.protocol_digest
+                    or not frozen['fit_prediction_sha256'] or not frozen['eval_prediction_sha256']):
+                connection.rollback()
+                raise RepositoryError('protocol or frozen prediction receipts are unavailable')
+            try:
+                connection.execute(
+                    'INSERT INTO calibration_evaluation_authorizations '
+                    '(authorization_ref,protocol_id,authorization_sha256,status,authorized_at_utc) '
+                    "VALUES (?,?,?,'authorized',?)",
+                    (reference, protocol.protocol_id, authorization_sha256, now),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise RepositoryError('an evaluation authorization already exists or conflicts') from exc
+        return {'protocol_id': protocol.protocol_id, 'authorization_ref': reference,
+                'status': 'authorized'}
+
+    def begin_calibration_evaluation(
+        self, *, protocol_id: str, authorization_ref: str
+    ) -> dict[str, str]:
+        """Consume the sole authorization and snapshot digests for one attempt.
+
+        This transition does not read labels or start evaluation. A failed or
+        interrupted attempt is not retryable under the same frozen protocol.
+        """
+        self._require_initialized()
+        attempt_id = str(uuid4())
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            row = connection.execute(
+                'SELECT p.fit_prediction_sha256,p.eval_prediction_sha256,a.status '
+                'FROM calibration_protocols p JOIN calibration_evaluation_authorizations a '
+                'ON a.protocol_id=p.protocol_id WHERE p.protocol_id=? AND a.authorization_ref=?',
+                (protocol_id, authorization_ref),
+            ).fetchone()
+            if row is None or row['status'] != 'authorized':
+                connection.rollback()
+                raise RepositoryError('evaluation authorization is missing, consumed, or mismatched')
+            connection.execute(
+                "UPDATE calibration_evaluation_authorizations SET status='consumed',consumed_at_utc=? "
+                "WHERE authorization_ref=? AND status='authorized'",
+                (now, authorization_ref),
+            )
+            connection.execute(
+                "INSERT INTO calibration_evaluation_attempts "
+                "(attempt_id,protocol_id,authorization_ref,fit_prediction_sha256,"
+                "eval_prediction_sha256,state,started_at_utc) VALUES (?,?,?,?,?,'started',?)",
+                (attempt_id, protocol_id, authorization_ref,
+                 row['fit_prediction_sha256'], row['eval_prediction_sha256'], now),
+            )
+            connection.commit()
+        return {
+            'attempt_id': attempt_id,
+            'protocol_id': protocol_id,
+            'fit_prediction_sha256': row['fit_prediction_sha256'],
+            'eval_prediction_sha256': row['eval_prediction_sha256'],
+            'state': 'started',
+        }
+
     def get_prediction_semantic_snapshot(
         self, prediction_run_id: UUID | str
     ) -> dict[str, object] | None:
