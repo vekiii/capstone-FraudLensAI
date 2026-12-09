@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
 from fraudlens.cases import CaseNotFoundError, CaseScoringError, CaseService, FixtureLoadError
@@ -92,6 +92,9 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
                eda_service: EdaService | None = None,
                csv_pipeline_settings=None) -> FastAPI:
     app = FastAPI(title='FraudLens AI')
+    from fraudlens.csv_pipeline.packaging import configured_frontend, frontend_response
+
+    frontend = configured_frontend()
     from fraudlens.csv_pipeline.api import router as csv_pipeline_router
     from fraudlens.csv_pipeline.blobs import BlobStore
     from fraudlens.csv_pipeline.repository import CsvPipelineRepository
@@ -154,7 +157,11 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
         return _error_response(500)
 
     @app.exception_handler(HTTPException)
-    async def http_error(_request: Request, exc: HTTPException) -> JSONResponse:
+    async def http_error(_request: Request, exc: HTTPException) -> Response:
+        if exc.status_code == 404:
+            ui_response = await frontend_response(_request, frontend)
+            if ui_response is not None:
+                return ui_response
         if exc.status_code >= 500:
             logger.error('HTTP server error (%s)', exc.status_code)
         # Retain the framework's method-negotiation behavior, not debug headers.
