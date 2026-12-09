@@ -1,3 +1,25 @@
+## Feature 008 US5 T047 complete / T048 intended RED — 2026-12-09
+
+T047 is committed as 11340f8: monitoring worker/API, immutable request snapshots,
+atomic fenced publication, attempt durations and safe bounded operations/logs.
+Its final backend fixture regression passed 325 tests, including 18 operations
+cases. Actual-model verification remains explicitly excluded/unverified.
+
+T048 adds 13 intended-RED MonitoringPanel acceptance cases for stable/shifted/
+small/missing/incompatible/pending/failed-worker results, sample counts,
+unavailable label-based performance and invalid aggregate rejection. All 13 fail
+at the deliberate missing T049 component assertion; fixture initialization and
+test collection succeed. Existing web suite excluding that new RED file passes
+325 tests across 23 files; TypeScript checking passes including the new tests.
+No MonitoringPanel implementation or actual browser verification is claimed.
+See [M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md).
+
+**Next step:** implement T049 MonitoringPanel and closed decoders/API/Data wiring,
+then the operator register-reference/performance CLI boundary with isolation
+tests. The complete web suite remains intentionally RED until then. T037/B2/
+T042/T044, actual artifact and browser/human-review blockers remain open; no
+real labels/models were loaded or performance evaluation executed.
+
 ## Feature 008 US5 T047 implementation — 2026-12-09
 
 T047 adds queued data-only/prediction monitoring requests, immutable source/

@@ -244,3 +244,50 @@ No original artifact/labels were accessed and no actual calibration or model
 performance was measured. Actual-model lane remains explicitly unverified.
 Monitoring UI and CLI reference/performance commands remain T049; browser
 recovery drills/human review remain T050. T037/B2/T042/T044 blockers persist.
+
+## T048 intended-RED monitoring UI tests — 2026-12-09
+
+T047 is committed as `11340f8`. Re-read next_work at this task boundary. Added
+`web/tests/csv-pipeline-monitoring.test.tsx` with 13 intended-RED cases for T049's
+future MonitoringPanel. No production frontend module/API/decoder was added.
+
+Tests cover explicit reference/source selection with no automatic latest
+baseline; data-only stable results despite absent model readiness; shifted
+warnings without claims of model degradation; small/missing/incompatible
+comparisons with null drift and visible sample counts; delayed-label performance
+unavailability without numeric accuracy; failed worker/backlog; safe409 version
+errors; pending worker progress; and rejection of label-bearing/nonfinite/
+negative-count aggregate responses. Invented normal fixtures contain all nine
+numeric and both categorical fields, compatible versions, fixed policy/digest,
+1000 reference/target records, closed operational summaries and null performance.
+Their histogram counts are checked before reaching the missing-component
+boundary. Invalid-response cases intentionally mutate an initially valid fixture.
+The fixture service uses the exact T047 routes and envelopes; job statuses are
+consistent with pending/completed monitoring state. Tests use only invented
+values and include no real labels, model outputs or private dataset access.
+
+```powershell
+# workdir: web
+npm.cmd test -- --run tests/csv-pipeline-monitoring.test.tsx
+# 13 intended assertion failures: missing T049 behavior: MonitoringPanel.
+# Collection succeeded; no unrelated import or fixture failure.
+npm.cmd test -- --run tests/csv-pipeline-monitoring.test.tsx --reporter=dot
+# Same 13 missing-component assertion failures after fixture count validation.
+npm.cmd test -- --run --exclude tests/csv-pipeline-monitoring.test.tsx
+# Existing web suite: 325 passed across 23 files.
+npm.cmd run typecheck
+# Passed, including the new test file.
+```
+
+Environment: Node v24.21.0, npm11.19.0, locked Vitest5.1.0/React18.3.1/
+TypeScript7.0.2. No dependency install or new browser tooling. These are jsdom
+acceptance tests, not browser/human review. T048 is complete as a test-writing
+unit; T049 remains open. The complete web suite including T048 is intentionally
+RED until MonitoringPanel/decoder/API/Data integration exists. No conditional
+pass, skip or placeholder component was introduced to hide missing behavior.
+Backend regression remains the measured 325 passing fixture tests from T047;
+the actual-model lane and T037/B2/T042/T044 gates remain unverified/open.
+
+Next: implement T049 against these tests, add the scoped operator CLI commands
+and isolation checks, then complete T050 browser/recovery drills with actual
+safe receipts. No actual delayed-label performance execution is authorized here.
