@@ -216,3 +216,104 @@ Tests use invented aggregate responses only. No actual labels/artifacts were
 opened. T043 is complete within its fixture UI scope. Real-browser/human review
 and an authorized populated report remain unverified; T042 remains open for
 operator execution. T044 readiness and fixture verification follow separately.
+
+## T044 fixture verification and blocked actual evaluation — 2026-12-09
+
+Code baseline: T043 commit `fdb74fb`, after T041 `5bb6c52` and partial T042
+`578d4d1`. Re-read current handoff, tasks, frozen calibration contract,
+`blockers.md`, and calibration-readiness evidence. T037 remains unchecked and
+has no approved independent dataset pair, provenance/exclusion manifests,
+frozen approved-model raw predictions or written authorization. Presence-only
+`Test-Path` checks of the original selected model.txt and manifest.json both
+returned **False**. No restricted dataset discovery, label reads or original
+artifact loading occurred. Actual metrics and original-model byte immutability
+are **unmeasured**. Actual candidate disposition: **blocked before execution**;
+no evaluation authorization consumed and no release activated or rejected on
+actual performance grounds. T044 remains open for this required positive lane.
+
+Fixture verification commands (repository root):
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t044 backend/tests/csv_pipeline/test_calibration.py backend/tests/csv_pipeline/test_calibration_protocol.py backend/tests/csv_pipeline/test_calibration_storage.py backend/tests/csv_pipeline/test_calibration_api.py backend/tests/csv_pipeline/test_evaluation.py backend/tests/csv_pipeline/test_quality.py backend/tests/csv_pipeline/test_preparation.py -q --tb=short
+# 90 passed in 10.88s.
+$env:PYTHONPATH='backend/src'
+uv run --locked python evidence/tasks/csv-mlops-m4-fixture-check.py
+# exit 0: deterministic mapping/loss/bin/policy/mock-byte assertions passed.
+# publication_probe: blocked_T042_aggregate_serializer_rejects_evaluator_output
+uv run --locked ruff check evidence/tasks/csv-mlops-m4-fixture-check.py
+# All checks passed.
+uv run --locked python -c "import sys, importlib.metadata as m; print(sys.version.split()[0]); print('scikit-learn', m.version('scikit-learn')); print('lightgbm', m.version('lightgbm'))"
+# Python 3.14.10; scikit-learn 1.9.1; LightGBM 4.7.0.
+Test-Path -LiteralPath data/eval/ibm-day-lightgbm-unweighted-freeze-001/artifacts/selected-unweighted-lightgbm/model.txt
+Test-Path -LiteralPath data/eval/ibm-day-lightgbm-unweighted-freeze-001/artifacts/selected-unweighted-lightgbm/manifest.json
+# False for both; no file contents read.
+git check-ignore .cache/t044-fixture web/dist
+# Both paths are ignored. Temporary mock files are confined to .cache and removed
+# by TemporaryDirectory. No labels or generated artifacts are added to Git.
+git diff --check
+# Passed.
+```
+
+The 90 tests cover fixed logit/sigmoid endpoints and coefficients, fixed estimator
+parameters and convergence, detector-fit spies, exclusion of evaluation rows
+from fitting, disjointness/consumed-holdout rejection, exact one-to-one label
+joins, class/support constraints, operational label rejection and no-label
+feature/public-row boundaries, safe API/errors, one-time authorization, aggregate
+metrics, raw-only behavior, revisioned activation/rollback and delayed-report
+authorization. All labels and artifacts in these checks are invented. These are
+automated checks by one contributor, not human review or second-person
+reproduction. No new production behavior was implemented for T044.
+
+### Deterministic diagnostic results — invented software fixture only
+
+The committed diagnostic uses formulas recorded in its source for 1,000 invented
+fit scores/labels and 1,000 different invented evaluation scores/labels. Identity
+sets are disjoint from a dummy base-selection ID. Fit has 460 positive/540
+negative; evaluation has 435 positive/565 negative. These constructed populations
+have no connection to an approved dataset, model outputs, or deployment
+prevalence. Their metrics **do not demonstrate detector/calibration effectiveness**.
+
+The fixed estimator converged with `a=0.42303340747523144` and
+`b=-0.17997880231599805`. Independent `math.fsum` Brier/log-loss calculations
+agree with the report within absolute `1e-12`; each side's ten reliability bins
+sum to 1,000. The script prints both full reliability tables for reproduction.
+
+| Fixture diagnostic | Raw | Calibrated |
+|---|---:|---:|
+| Brier | 0.2080344024024024 | 0.2030591110714099 |
+| Log loss | 0.6170548171417828 | 0.5917126926284315 |
+| Average precision | 0.6837040911671912 | 0.6837040911671912 |
+| ROC AUC | 0.7546536466280134 | 0.7546536466280134 |
+| Precision under unchanged raw rule | 0.5372340425531915 | 0.5372340425531915 |
+| Recall under unchanged raw rule | 0.9287356321839081 | 0.9287356321839081 |
+| F1 under unchanged raw rule | 0.6807076663858467 | 0.6807076663858467 |
+
+Both confusion tables are TP404, FP348, TN217, FN31 at raw threshold
+`0.2489517623052024`. Software-only candidate rule returns eligible; the diagnostic
+does not register, publish, accept or activate any candidate. Dummy base bytes
+before/after both hash to
+`34d1f25f15a6467bf62bcfdbb1ef21177268e04951f730aff8a9ef7d444a2a24`.
+This proves preservation only of this inert temporary file. Original base model
+immutability and true target independence remain unverified.
+
+### Additional T042 defect found by cross-component verification
+
+Passing `evaluate_frozen_predictions` output directly to `_safe_evaluation_json`
+raises `ValueError: evaluation report contains an unapproved field`. The serializer
+omits `auto_promoted` and recursively rejects the nested model/manifest hash-map
+keys emitted by the evaluator. Thus an authorized real report cannot currently
+complete this evaluator-to-storage boundary, independently of B2. The diagnostic
+records this as a blocked publication probe, not a passing publication claim.
+The positive unit suites do not prove report publication; existing API tests
+use mock/minimal aggregate reports. Resolve this under the still-open T042 with
+intended-RED full report persistence/API/decoder integration checks, preserving
+the strict no-label/no-path projection. Do not weaken the serializer globally to
+accept arbitrary fields. T043 remains tested with valid invented report
+responses, not an authorized populated backend report.
+
+Remaining gates: complete T042 authorized execution and report persistence;
+resolve T021/T028 original-model verification and T037/B2 independent datasets
+and written single-evaluation authorization; then freeze actual prediction
+receipts, execute once, compare original byte hashes, and record explicit
+candidate acceptance/rejection with human review. No promised improvement.

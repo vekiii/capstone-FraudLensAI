@@ -1,3 +1,23 @@
+## Feature 008 US4 T044 fixture checks — 2026-12-09
+
+T043 is committed as fdb74fb. T044's invented-fixture lane passed 90 backend
+tests; its committed deterministic diagnostic independently checks losses, bin
+counts, raw policy and unchanged inert mock base bytes. It also reproduced a
+T042 publication defect: `_safe_evaluation_json` rejects the full evaluator
+output (`auto_promoted` and nested base-hash keys). Actual authorized report
+publication is not verified. No production behavior changed for T044.
+
+T044 remains open: T037/B2 lacks approved independent datasets/exclusion receipts
+and written authorization; both original pinned model/manifest paths are absent.
+No real labels, original model, evaluation, calibration or activation were
+accessed/performed. Fixture metrics are software diagnostics, not effectiveness
+evidence. See [M4 evidence](evidence/tasks/csv-mlops-m4-calibration.md) and
+[reproducible fixture check](evidence/tasks/csv-mlops-m4-fixture-check.py).
+
+**Next step:** complete T042's full evaluator-to-storage/API round trip and
+authorized CLI execution using invented fixtures first; obtain T037 owner
+receipts and original-model verification before any actual label access.
+
 ## Feature 008 US4 T043 progress — 2026-12-09
 
 T043 aggregate evaluation UI is implemented on Data. Its closed decoder and
