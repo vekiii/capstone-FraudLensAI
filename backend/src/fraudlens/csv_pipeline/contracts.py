@@ -140,6 +140,39 @@ class IdempotencyRequest(ClosedContract):
         return value
 
 
+class PreparationRequestContract(ClosedContract):
+    coverage_start_utc: str = Field(min_length=20, max_length=40)
+    coverage_end_utc: str = Field(min_length=20, max_length=40)
+    continuous: bool = Field(strict=True)
+    synthetic: bool = Field(strict=True)
+
+    @field_validator('coverage_start_utc', 'coverage_end_utc')
+    @classmethod
+    def normalize_coverage_timestamp(cls, value: str) -> str:
+        if not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})',
+            value,
+        ):
+            raise ValueError('coverage timestamp must be explicit-offset ISO')
+        try:
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError as exc:
+            raise ValueError('coverage timestamp is invalid') from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError('coverage timestamp must include an offset')
+        return parsed.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
+
+    @model_validator(mode='after')
+    def ordered_coverage(self) -> PreparationRequestContract:
+        start = datetime.fromisoformat(self.coverage_start_utc[:-1] + '+00:00')
+        end = datetime.fromisoformat(self.coverage_end_utc[:-1] + '+00:00')
+        if start > end:
+            raise ValueError('coverage_start_utc must not exceed coverage_end_utc')
+        if self.synthetic is not True:
+            raise ValueError('CSV preparation requires synthetic=true')
+        return self
+
+
 class QualityCounts(ClosedContract):
     source_count: NonNegativeInt
     accepted_count: NonNegativeInt

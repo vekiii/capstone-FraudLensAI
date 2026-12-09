@@ -1,4 +1,4 @@
-"""Single-process supervisor for bounded, fenced CSV quality execution."""
+"""Single-process supervisor for bounded, fenced CSV quality/preparation stages."""
 from __future__ import annotations
 
 import ctypes
@@ -15,8 +15,10 @@ from fraudlens.csv_pipeline.contracts import (
     HEARTBEAT_INTERVAL_SECONDS,
     MAX_SOURCE_BYTES,
     STAGE_DEADLINE_SECONDS,
+    JobKind,
 )
-from fraudlens.csv_pipeline.ingestion import ingest_and_publish
+from fraudlens.csv_pipeline.ingestion import FileFailure, ingest_and_publish, parse_csv
+from fraudlens.csv_pipeline.quality import assess_records
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository, ExecutionLease
 from fraudlens.csv_pipeline.settings import PipelineSettings, load_settings
 
@@ -45,7 +47,16 @@ def _stage_process(database_path: str, storage_root: str, lease: ExecutionLease,
             send.send(('failed', 'SOURCE_UNAVAILABLE'))
             return
         source = blobs.read(source_digest)
-        ingest_and_publish(repository, lease, source, config_digest=config_digest)
+        if details['kind'] == JobKind.QUALITY.value:
+            ingest_and_publish(repository, lease, source, config_digest=config_digest)
+        elif details['kind'] == JobKind.PREPARATION.value:
+            if not _prepare_dataset(repository, lease, details, source, config_digest):
+                send.send(('failed', 'PREPARATION_FAILED'))
+                return
+        else:
+            repository.fail_execution(lease, reason='UNSUPPORTED_STAGE')
+            send.send(('failed', 'UNSUPPORTED_STAGE'))
+            return
         send.send(('succeeded', None))
     except Exception as exc:
         # Only stable exception classes are sent to the supervisor, never messages/data.
@@ -57,8 +68,71 @@ def _stage_process(database_path: str, storage_root: str, lease: ExecutionLease,
         send.close()
 
 
+def _prepare_dataset(repository: CsvPipelineRepository, lease: ExecutionLease,
+                     job: dict[str, object], source: bytes, config_digest: str) -> bool:
+    """Re-verify the immutable source and quality ledger before feature publication."""
+    import json
+
+    from fraudlens.csv_pipeline.preparation import CoverageError, prepare
+
+    dataset_id = job['dataset_id']
+    dataset = repository.get_dataset(dataset_id)
+    if dataset is None or dataset['source_digest'] != job['source_digest']:
+        repository.fail_execution(lease, reason='DATASET_UNAVAILABLE')
+        return False
+    try:
+        parsed = parse_csv(source)
+    except FileFailure:
+        repository.fail_execution(lease, reason='DATASET_INTEGRITY_MISMATCH')
+        return False
+    report = assess_records(parsed.records, parsed.source_sha256)
+    canonical_bytes = json.dumps(
+        [record.canonical_payload() for record in report.accepted],
+        sort_keys=True, separators=(',', ':'), ensure_ascii=False,
+    ).encode('utf-8')
+    quality_payload = {
+        'counts': report.counts.model_dump(mode='json'),
+        'rows': [row.__dict__ for row in report.rows],
+        'reason_counts': report.reason_counts,
+        'empty': report.empty,
+    }
+    quality_bytes = json.dumps(
+        quality_payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False,
+    ).encode('utf-8')
+    if (
+        parsed.source_sha256 != dataset['source_digest']
+        or hashlib.sha256(canonical_bytes).hexdigest() != dataset['canonical_digest']
+        or hashlib.sha256(quality_bytes).hexdigest() != dataset['quality_digest']
+        or report.counts.source_count != dataset['source_count']
+        or report.counts.accepted_count != dataset['accepted_count']
+        or report.counts.rejected_count != dataset['rejected_count']
+        or report.counts.duplicate_count != dataset['duplicate_count']
+    ):
+        repository.fail_execution(lease, reason='DATASET_INTEGRITY_MISMATCH')
+        return False
+    declaration = repository.get_preparation_request(lease.job_id)
+    if declaration is None:
+        repository.fail_execution(lease, reason='PREPARATION_UNAVAILABLE')
+        return False
+    try:
+        prepared = prepare(
+            report,
+            coverage_start_utc=declaration['coverage_start_utc'],
+            coverage_end_utc=declaration['coverage_end_utc'],
+            continuous=bool(declaration['continuous']),
+            synthetic=bool(declaration['synthetic']),
+        )
+    except CoverageError:
+        repository.fail_execution(lease, reason='COVERAGE_MISMATCH')
+        return False
+    repository.publish_preparation(
+        lease, prepared, config_digest=config_digest,
+    )
+    return True
+
+
 class CsvPipelineWorker:
-    """Acquire one SQLite lease and supervise one isolated quality-stage process."""
+    """Acquire one SQLite lease and supervise one isolated pipeline-stage process."""
 
     def __init__(self, repository: CsvPipelineRepository, *, config_digest: str,
                  stage_deadline_seconds: int = STAGE_DEADLINE_SECONDS,
@@ -80,7 +154,10 @@ class CsvPipelineWorker:
         blobs = BlobStore(config.storage_root)
         repository = CsvPipelineRepository(config.database_path, blobs)
         repository.initialize()
-        digest = hashlib.sha256(b'csv-transactions-v1|csv-cleaning-v1|quality-worker-v1').hexdigest()
+        digest = hashlib.sha256(
+            b'csv-transactions-v1|csv-cleaning-v1|quality-worker-v1|'
+            b'csv-preparation-v1|hi-small-temporal-v1'
+        ).hexdigest()
         return cls(repository, config_digest=digest)
 
     def run_once(self) -> bool:

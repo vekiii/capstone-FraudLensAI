@@ -11,8 +11,9 @@ Feature off: routes return 404 `pipeline_disabled`; existing routes unchanged. L
 | POST `/jobs/{id}/retry` | Empty object; idempotency key | 202 new attempt for failed/blocked stage, 200 if already queued/running/complete, 409 terminal nonretryable; no new logical dataset |
 | GET `/datasets/{id}/quality` | None | 200 committed aggregate report from CSV contract; 409 not ready |
 | GET `/datasets/{id}/rows` | `outcome` optional accepted/rejected/duplicate, `offset>=0`, `limit=1..500` default100 | 200 `{items,total,offset,limit}` row outcomes only |
-| POST `/datasets/{id}/preparations` | Coverage declaration from CSV contract; idempotency key | 202 `{job_id,run_id,status}`; snapshot canonical/config hashes; 409 empty/unready dataset |
-| GET `/runs/{id}` | None | 200 stage summaries, preparation eligibility counts, release snapshot, lineage/semantic digests and blocked reasons |
+| POST `/datasets/{id}/preparations` | Closed `{coverage_start_utc,coverage_end_utc,continuous,synthetic}` declaration; `synthetic` must be true; idempotency key | 202 `{job_id,run_id,status}`; snapshot canonical/config hashes; 409 empty/unready dataset; coverage that does not contain accepted timestamps fails without publishing partial features |
+| GET `/runs/{id}` | None | 200 preparation status, dataset ID, coverage declaration, accepted/rejected/duplicate/feature/warm-up/scoreable counts, scoring eligibility, first scoreable instant, feature digest and safe failure reason |
+| GET `/runs/{id}/features` | `offset>=0`, `limit=1..500` default100 | 200 `{items,total,offset,limit}` ordered by UTC/source record; each item includes event/source identity, timestamp, feature version, exact 11-feature object, warm-up and scoring eligibility; 409 until the complete feature stage publishes |
 | POST `/runs/{id}/predictions` | `{release_id}`; idempotency key | 202 `{job_id,run_id,prediction_run_id,status}`; new immutable prediction run snapshots named release. 409 coverage/quality/not-ready; 503 model/runtime unavailable; no fake result |
 | GET `/prediction-runs/{id}/predictions` | offset/limit as above | 200 `{items,total,offset,limit}` bounded prediction contract below; 409 unpublished |
 | GET `/prediction-runs/{id}/lineage` | None | 200 resolved digests/versions, stage graph and unavailable links; no local absolute paths |

@@ -1,6 +1,7 @@
 """Opt-in local HTTP surface for bounded CSV ingestion and quality results."""
 from __future__ import annotations
 
+import hashlib
 import logging
 from uuid import UUID
 
@@ -8,9 +9,15 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from fraudlens.csv_pipeline.contracts import MAX_SOURCE_BYTES, IdempotencyRequest
+from fraudlens.csv_pipeline.contracts import (
+    MAX_SOURCE_BYTES,
+    IdempotencyRequest,
+    JobKind,
+    PreparationRequestContract,
+)
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
+    EmptyDatasetError,
     IdempotencyConflict,
     QueueCapacityError,
     RepositoryError,
@@ -46,7 +53,9 @@ def _job_payload(row: dict[str, object]) -> dict[str, object]:
     return {
         'job_id': row['id'], 'kind': row['kind'], 'status': row['status'],
         'stage': row['stage'], 'attempt': row['attempt'], 'reason': row['reason'],
-        'dataset_id': row['dataset_id'], 'run_id': None, 'counts': row['counts'],
+        'dataset_id': row['dataset_id'],
+        'run_id': row['id'] if row['kind'] == JobKind.PREPARATION.value else None,
+        'counts': row['counts'],
         'created_at': row['created_at_utc'], 'updated_at': row['updated_at_utc'],
     }
 
@@ -196,6 +205,110 @@ def rows(dataset_id: str, request: Request, offset: int = 0, limit: int = 100, o
         return _error(404, 'not_found', 'Dataset not found.')
     return {'items': [item.model_dump(mode='json') for item in page.items],
             'total': page.total, 'offset': page.offset, 'limit': page.limit}
+
+
+@router.post('/datasets/{dataset_id}/preparations')
+async def submit_preparation(dataset_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    settings, repository = initialized
+    blocked = _mutation_guard(request, settings)
+    if blocked:
+        return blocked
+    if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
+        return _error(415, 'unsupported_media_type', 'Preparation request must use application/json.')
+    key = request.headers.get('idempotency-key', '')
+    try:
+        IdempotencyRequest(idempotency_key=key, request_fingerprint='0' * 64)
+        UUID(dataset_id)
+        body = await request.json()
+        declaration = PreparationRequestContract.model_validate(body)
+    except Exception:
+        return _error(422, 'invalid_request', 'Preparation request is invalid.')
+    config_digest = hashlib.sha256(
+        b'csv-preparation-v1|hi-small-temporal-v1'
+    ).hexdigest()
+    try:
+        receipt = repository.submit_preparation(
+            dataset_id,
+            idempotency_key=key,
+            coverage_start_utc=declaration.coverage_start_utc,
+            coverage_end_utc=declaration.coverage_end_utc,
+            continuous=declaration.continuous,
+            synthetic=declaration.synthetic,
+            config_digest=config_digest,
+        )
+    except EmptyDatasetError:
+        return _error(409, 'empty_dataset', 'Dataset has no accepted records to prepare.')
+    except KeyError:
+        return _error(404, 'not_found', 'Dataset not found.')
+    except IdempotencyConflict:
+        return _error(409, 'idempotency_conflict', 'Idempotency-Key is bound to different preparation input.')
+    except QueueCapacityError:
+        return _error(429, 'queue_full', 'CSV pipeline queue is full.', True)
+    except (ValueError, TypeError):
+        return _error(404, 'not_found', 'Dataset not found.')
+    except (OSError, RepositoryError):
+        logger.error('CSV preparation could not be queued')
+        return _error(503, 'storage_unavailable', 'Preparation could not be accepted.', True)
+    return JSONResponse(status_code=202, content={
+        'job_id': str(receipt.id), 'run_id': str(receipt.id), 'status': receipt.status.value,
+    })
+
+
+@router.get('/runs/{run_id}')
+def get_run(run_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    result = repository.get_preparation_request(run_id)
+    if result is None:
+        return _error(404, 'not_found', 'Preparation run not found.')
+    job_status = result['job_status']
+    status = result['status'] if job_status == 'succeeded' else job_status
+    return {
+        'run_id': result['id'],
+        'dataset_id': result['dataset_id'],
+        'status': status,
+        'coverage': {
+            'coverage_start_utc': result['coverage_start_utc'],
+            'coverage_end_utc': result['coverage_end_utc'],
+            'continuous': bool(result['continuous']),
+            'synthetic': bool(result['synthetic']),
+        },
+        'counts': {
+            'accepted_count': result['accepted_count'],
+            'rejected_count': result['rejected_count'],
+            'duplicate_count': result['duplicate_count'],
+            'feature_count': result['feature_count'],
+            'warmup_count': result['warmup_count'],
+            'scoreable_count': result['scoreable_count'],
+        },
+        'scoring_eligible': bool(result['scoring_eligible']),
+        'first_scoreable_at_utc': result['first_scoreable_at_utc'],
+        'feature_digest': result['feature_digest'],
+        'reason': result['job_reason'],
+    }
+
+
+@router.get('/runs/{run_id}/features')
+def get_run_features(run_id: str, request: Request, offset: int = 0, limit: int = 100):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    if set(request.query_params) - {'offset', 'limit'}:
+        return _error(422, 'invalid_request', 'Feature query contains an unsupported field.')
+    try:
+        return repository.list_feature_records(run_id, offset=offset, limit=limit)
+    except KeyError:
+        return _error(404, 'not_found', 'Preparation run not found.')
+    except RuntimeError:
+        return _error(409, 'not_ready', 'Feature publication is not complete.')
+    except (ValueError, TypeError):
+        return _error(422, 'invalid_request', 'Feature query is invalid.')
 
 
 @router.get('/operations')

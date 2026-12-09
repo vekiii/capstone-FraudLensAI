@@ -51,6 +51,10 @@ class StaleLeaseError(RepositoryError):
     """A worker tried to publish with an expired or superseded fence."""
 
 
+class EmptyDatasetError(RepositoryError):
+    """An empty or unavailable quality dataset cannot be prepared."""
+
+
 @dataclass(frozen=True)
 class ExecutionLease:
     job_id: UUID
@@ -262,7 +266,7 @@ class CsvPipelineRepository:
                     connection.rollback()
                     return None
                 old_job = connection.execute(
-                    'SELECT status, attempt FROM jobs WHERE id=?', (active['job_id'],)
+                    'SELECT status, attempt, kind FROM jobs WHERE id=?', (active['job_id'],)
                 ).fetchone()
                 connection.execute('DELETE FROM execution_lease WHERE singleton=1')
                 if old_job is not None and old_job['status'] == JobStatus.RUNNING.value:
@@ -276,6 +280,13 @@ class CsvPipelineRepository:
                         connection.execute(
                             "UPDATE jobs SET status='queued', reason=NULL, updated_at_utc=? WHERE id=?",
                             (now_text, active['job_id']),
+                        )
+                    if old_job['kind'] == JobKind.PREPARATION.value:
+                        retry_status = 'failed' if old_job['attempt'] >= MAX_ATTEMPTS else 'queued'
+                        connection.execute(
+                            'UPDATE preparation_runs SET status=?, reason=?, updated_at_utc=? WHERE id=?',
+                            (retry_status, 'LEASE_EXPIRED' if retry_status == 'failed' else None,
+                             now_text, active['job_id']),
                         )
 
             job = connection.execute(
@@ -301,6 +312,12 @@ class CsvPipelineRepository:
                 'updated_at_utc=? WHERE id=? AND status=?',
                 (attempt, generation, now_text, job['id'], JobStatus.QUEUED.value),
             )
+            if job['kind'] == JobKind.PREPARATION.value:
+                connection.execute(
+                    "UPDATE preparation_runs SET status='running', reason=NULL, updated_at_utc=? "
+                    "WHERE id=? AND status IN ('queued', 'running')",
+                    (now_text, job['id']),
+                )
             connection.execute(
                 'INSERT INTO execution_lease (singleton, job_id, generation, lease_until_utc) '
                 'VALUES (1, ?, ?, ?)',
@@ -470,7 +487,214 @@ class CsvPipelineRepository:
             )
             if removed.rowcount != 1:
                 raise StaleLeaseError('execution lease changed before failure publication')
+            connection.execute(
+                "UPDATE preparation_runs SET status='failed', reason=?, updated_at_utc=? WHERE id=?",
+                (reason, _utc_text(now), str(lease.job_id)),
+            )
             connection.commit()
+
+    def submit_preparation(
+        self,
+        dataset_id: UUID | str,
+        *,
+        idempotency_key: str,
+        coverage_start_utc: str,
+        coverage_end_utc: str,
+        continuous: bool,
+        synthetic: bool,
+        config_digest: str,
+    ) -> JobContract:
+        """Durably queue an immutable coverage declaration for a quality dataset."""
+        self._require_initialized()
+        normalized_dataset = str(UUID(str(dataset_id)))
+        for digest in (config_digest,):
+            if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
+                raise ValueError('preparation config digest must be lowercase SHA-256')
+        request_payload = {
+            'dataset_id': normalized_dataset,
+            'coverage_start_utc': coverage_start_utc,
+            'coverage_end_utc': coverage_end_utc,
+            'continuous': continuous,
+            'synthetic': synthetic,
+            'config_digest': config_digest,
+            'feature_version': 'hi-small-temporal-v1',
+        }
+        fingerprint = hashlib.sha256(json.dumps(
+            request_payload, sort_keys=True, separators=(',', ':'), ensure_ascii=True,
+        ).encode('ascii')).hexdigest()
+        IdempotencyRequest(idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        now = _utc_text(datetime.now(timezone.utc))
+        job_id = uuid4()
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            existing = connection.execute(
+                'SELECT * FROM jobs WHERE kind=? AND idempotency_key=?',
+                (JobKind.PREPARATION.value, idempotency_key),
+            ).fetchone()
+            if existing is not None:
+                connection.rollback()
+                if existing['request_fingerprint'] != fingerprint:
+                    raise IdempotencyConflict('idempotency key is bound to a different request')
+                return _job_contract(existing)
+            dataset = connection.execute(
+                'SELECT * FROM datasets WHERE id=?', (normalized_dataset,),
+            ).fetchone()
+            if dataset is None:
+                connection.rollback()
+                raise KeyError('not_found')
+            if dataset['empty'] or dataset['accepted_count'] == 0:
+                connection.rollback()
+                raise EmptyDatasetError('dataset has no accepted rows')
+            if connection.execute(
+                "SELECT count(*) FROM jobs WHERE status IN ('queued','running')"
+            ).fetchone()[0] >= MAX_QUEUED_JOBS:
+                connection.rollback()
+                raise QueueCapacityError('CSV pipeline queue is full')
+            connection.execute(
+                'INSERT INTO jobs '
+                '(id, kind, request_fingerprint, idempotency_key, source_digest, status, stage, '
+                'attempt, lease_generation, dataset_id, created_at_utc, updated_at_utc) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)',
+                (str(job_id), JobKind.PREPARATION.value, fingerprint, idempotency_key,
+                 dataset['source_digest'], JobStatus.QUEUED.value, JobKind.PREPARATION.value,
+                 normalized_dataset, now, now),
+            )
+            connection.execute(
+                'INSERT INTO preparation_runs '
+                '(id, dataset_id, coverage_start_utc, coverage_end_utc, continuous, synthetic, '
+                'status, accepted_count, rejected_count, duplicate_count, config_digest, '
+                'created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (str(job_id), normalized_dataset, coverage_start_utc, coverage_end_utc,
+                 int(continuous), int(synthetic), 'queued', dataset['accepted_count'],
+                 dataset['rejected_count'], dataset['duplicate_count'], config_digest, now, now),
+            )
+            connection.commit()
+            row = connection.execute('SELECT * FROM jobs WHERE id=?', (str(job_id),)).fetchone()
+        return _job_contract(row)
+
+    def get_preparation_request(self, preparation_id: UUID | str) -> dict[str, object] | None:
+        self._require_initialized()
+        try:
+            normalized = str(UUID(str(preparation_id)))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self.connection() as connection:
+            row = connection.execute(
+                'SELECT p.*, j.status AS job_status, j.reason AS job_reason, '
+                'j.attempt, j.updated_at_utc AS job_updated_at_utc '
+                'FROM preparation_runs AS p JOIN jobs AS j ON j.id=p.id WHERE p.id=?',
+                (normalized,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def publish_preparation(
+        self,
+        lease: ExecutionLease,
+        preparation: object,
+        *,
+        config_digest: str,
+        now_utc: datetime | None = None,
+    ) -> UUID:
+        """Atomically publish feature rows and complete the fenced preparation job."""
+        from fraudlens.csv_pipeline.preparation import PreparedBatch
+
+        self._require_initialized()
+        if not isinstance(preparation, PreparedBatch):
+            raise TypeError('preparation must be a prepared feature batch')
+        if not _DIGEST_RE.fullmatch(config_digest) or not _DIGEST_RE.fullmatch(preparation.feature_digest):
+            raise ValueError('preparation digests must be lowercase SHA-256')
+        now = _utc_datetime(now_utc)
+        timestamp = _utc_text(now)
+        run_id = str(lease.job_id)
+        feature_rows = preparation.features
+        warmup_count = sum(row.warmup for row in feature_rows)
+        scoreable_count = sum(row.is_scoreable for row in feature_rows)
+        status = 'complete' if preparation.scoring_eligible else 'incomplete'
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            self._check_fence(connection, lease, now)
+            run = connection.execute(
+                'SELECT dataset_id, status, accepted_count, rejected_count, duplicate_count '
+                'FROM preparation_runs WHERE id=?', (run_id,),
+            ).fetchone()
+            if run is None or run['status'] != 'running':
+                raise StaleLeaseError('preparation run is unavailable')
+            if (run['accepted_count'] != preparation.accepted_count
+                    or run['rejected_count'] != preparation.rejected_count
+                    or run['duplicate_count'] != preparation.duplicate_count
+                    or len(feature_rows) != preparation.accepted_count):
+                raise RepositoryError('prepared feature counts do not match the dataset')
+            for row in feature_rows:
+                connection.execute(
+                    'INSERT INTO feature_records '
+                    '(preparation_id, event_id, record_number, occurred_at_utc, feature_version, '
+                    'feature_json, warmup, is_scoreable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    (run_id, row.event_id, row.record_number,
+                     _utc_text(row.occurred_at_utc), row.feature_version,
+                     json.dumps(dict(row.features), separators=(',', ':'),
+                                ensure_ascii=False, allow_nan=False),
+                     int(row.warmup), int(row.is_scoreable)),
+                )
+            connection.execute(
+                'UPDATE preparation_runs SET status=?, scoring_eligible=?, feature_count=?, '
+                'warmup_count=?, scoreable_count=?, first_scoreable_at_utc=?, feature_digest=?, '
+                'config_digest=?, reason=NULL, updated_at_utc=? WHERE id=?',
+                (status, int(preparation.scoring_eligible), len(feature_rows), warmup_count,
+                 scoreable_count,
+                 None if preparation.first_scoreable_at_utc is None else _utc_text(preparation.first_scoreable_at_utc),
+                 preparation.feature_digest, config_digest, timestamp, run_id),
+            )
+            changed = connection.execute(
+                "UPDATE jobs SET status='succeeded', reason=NULL, updated_at_utc=? "
+                'WHERE id=? AND status=? AND lease_generation=?',
+                (timestamp, run_id, JobStatus.RUNNING.value, lease.generation),
+            )
+            if changed.rowcount != 1:
+                raise StaleLeaseError('preparation fence changed before publication')
+            removed = connection.execute(
+                'DELETE FROM execution_lease WHERE singleton=1 AND job_id=? AND generation=?',
+                (run_id, lease.generation),
+            )
+            if removed.rowcount != 1:
+                raise StaleLeaseError('preparation lease changed before publication')
+            connection.commit()
+        return lease.job_id
+
+    def list_feature_records(
+        self, preparation_id: UUID | str, *, offset: int = 0, limit: int = 100,
+    ) -> dict[str, object]:
+        self._require_initialized()
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError('offset must be a nonnegative integer')
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError('limit must be an integer from 1 through 500')
+        normalized = str(UUID(str(preparation_id)))
+        with self.connection() as connection:
+            total = connection.execute(
+                'SELECT feature_count FROM preparation_runs WHERE id=?', (normalized,),
+            ).fetchone()
+            if total is None:
+                raise KeyError('not_found')
+            if total['feature_count'] == 0 and connection.execute(
+                "SELECT status FROM preparation_runs WHERE id=?", (normalized,),
+            ).fetchone()['status'] not in {'complete', 'incomplete'}:
+                raise RuntimeError('feature publication is not complete')
+            rows = connection.execute(
+                'SELECT event_id, record_number, occurred_at_utc, feature_version, feature_json, '
+                'warmup, is_scoreable FROM feature_records WHERE preparation_id=? '
+                'ORDER BY occurred_at_utc, record_number LIMIT ? OFFSET ?',
+                (normalized, limit, offset),
+            ).fetchall()
+        return {
+            'items': [{
+                'event_id': row['event_id'], 'record_number': row['record_number'],
+                'occurred_at_utc': row['occurred_at_utc'],
+                'feature_version': row['feature_version'],
+                'features': json.loads(row['feature_json']),
+                'warmup': bool(row['warmup']), 'is_scoreable': bool(row['is_scoreable']),
+            } for row in rows],
+            'total': total['feature_count'], 'offset': offset, 'limit': limit,
+        }
 
     def get_job(self, job_id: UUID | str) -> JobContract | None:
         self._require_initialized()
@@ -549,6 +773,10 @@ class CsvPipelineRepository:
             connection.execute(
                 'UPDATE jobs SET status=?, reason=NULL, updated_at_utc=? WHERE id=?',
                 (JobStatus.QUEUED.value, now, normalized),
+            )
+            connection.execute(
+                "UPDATE preparation_runs SET status='queued', reason=NULL, updated_at_utc=? WHERE id=?",
+                (now, normalized),
             )
             connection.commit()
         return self.get_job_details(normalized) or {}, True
