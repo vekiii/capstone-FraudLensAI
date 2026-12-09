@@ -1,4 +1,4 @@
-name: CSV pipeline MVP
+name: CSV pipeline fixtures (actual model unverified)
 
 on:
   push:
@@ -9,24 +9,31 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: csv-fixtures-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bounded-fixture-validation:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}/backend/src
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
+          python-version: '3.14.10'
 
       - uses: astral-sh/setup-uv@v5
         with:
+          version: '0.13.8'
           enable-cache: true
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.21.0'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -34,22 +41,23 @@ jobs:
         run: uv sync --locked --all-groups
 
       - name: Check generated and private data are not tracked
-        shell: bash
-        run: |
-          if git ls-files | grep -E '^(data/(raw|processed)/|.*/\.env$|\.env$|.*/(secrets?|credentials?)/)'; then
-            echo 'Private data or local secrets are tracked.' >&2
-            exit 1
-          fi
-          git check-ignore -q data/processed/.csv-pipeline-ci-output
+        run: uv run --locked python infra/csv-pipeline/audit.py
 
       - name: Lint pipeline code and tests
         run: uv run --locked python -m ruff check backend/src/fraudlens/csv_pipeline backend/src/fraudlens/main.py backend/tests/csv_pipeline
 
       - name: Test bounded CSV pipeline fixtures
-        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q --ignore=backend/tests/csv_pipeline/test_actual_model.py
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -ra --ignore=backend/tests/csv_pipeline/test_actual_model.py
+
+      - name: Test existing backend regressions (fixtures only)
+        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py
+
+      - name: Verify operational label boundaries
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -k "labels or leakage or isolation" --ignore=backend/tests/csv_pipeline/test_actual_model.py
 
       - name: Report actual-model verification separately
-        run: echo "The required original-artifact test_actual_model.py lane is excluded from fixture CI and remains unverified here."
+        if: always()
+        run: echo "Actual-model coverage UNVERIFIED. The required original-artifact test_actual_model.py lane is excluded from fixture CI; calibration/effectiveness and browser/peer verification are also not established by this job."
 
       - name: Install locked frontend dependencies
         run: npm ci --prefix web
@@ -62,3 +70,13 @@ jobs:
 
       - name: Build frontend
         run: npm run build --prefix web
+
+      - name: Verify locks and generated-output hygiene after checks
+        shell: bash
+        run: |
+          git diff --exit-code -- pyproject.toml uv.lock web/package-lock.json
+          uv run --locked python infra/csv-pipeline/audit.py
+          if test -n "$(git ls-files --others --exclude-standard)"; then
+            echo 'Unexpected unignored outputs were created; contents are redacted.' >&2
+            exit 1
+          fi

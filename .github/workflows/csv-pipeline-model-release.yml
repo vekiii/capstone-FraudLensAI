@@ -1,0 +1,67 @@
+name: Required CSV original-model verification (manual trusted runner)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csv-model-release
+  cancel-in-progress: false
+
+jobs:
+  trusted-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject any dispatch outside reviewed main
+        shell: bash
+        run: |
+          test "$GITHUB_REPOSITORY" = 'vekiii/capstone-FraudLensAI'
+          test "$GITHUB_REF" = 'refs/heads/main'
+
+  original-artifact-parity:
+    needs: trusted-ref
+    # Never execute PR code or an arbitrary dispatch ref beside private artifacts.
+    if: github.repository == 'vekiii/capstone-FraudLensAI' && github.ref == 'refs/heads/main'
+    environment: csv-model-release
+    runs-on: [self-hosted, linux, x64, csv-model-release]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: '0.13.8'
+      - name: Install locked verification runtime
+        run: uv sync --locked --group dev --group ml
+      - name: Attach operator-provisioned read-only original artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          source = Path(os.environ.get('CSV_ORIGINAL_ARTIFACT_ROOT', '/nonexistent')).resolve()
+          workspace = Path.cwd().resolve()
+          if not source.is_absolute() or source.is_relative_to(workspace):
+              raise SystemExit('Original artifact root must be provisioned outside the checkout.')
+          bundle = source / 'selected-unweighted-lightgbm'
+          if not all((bundle / name).is_file() for name in ('model.txt', 'manifest.json')):
+              raise SystemExit('REQUIRED original model/manifest absent: verification fails, never skips.')
+          target = workspace / 'data/eval/ibm-day-lightgbm-unweighted-freeze-001/artifacts'
+          target.parent.mkdir(parents=True, exist_ok=True)
+          if target.exists() or target.is_symlink():
+              raise SystemExit('Use a clean dedicated runner workspace; no existing artifacts are replaced.')
+          target.symlink_to(source, target_is_directory=True)
+          PY
+      - name: REQUIRED T028 original-artifact feature/matrix/native-score parity
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline/test_actual_model.py -q --maxfail=1
+      - name: State verification scope
+        if: always()
+        run: echo "Required T028 only. No calibration, label evaluation, holdout rerun, promotion, image publishing or deployment is performed. Inspect failure results; fixture CI cannot replace this lane."
