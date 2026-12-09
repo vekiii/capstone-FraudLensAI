@@ -1,3 +1,15 @@
+## Feature 008 US5 T045 intended RED — 2026-12-09
+
+T045 has 38 intended failing acceptance cases for frozen drift bins, base-2
+distance/rate/sample/version boundaries and immutable explicit reference/report
+storage. Failures identify missing monitoring behavior; relational seed helper
+sanity checks and Ruff pass. No model or label access occurred. See
+[M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md).
+
+**Next step:** implement T046 monitoring math and scoped immutable storage;
+then run the targeted tests and relevant CSV regressions. T037/B2/T042/T044
+remain open and independent; actual score monitoring still needs verified models.
+
 ## Feature 008 US4 T044 fixture checks — 2026-12-09
 
 T043 is committed as fdb74fb. T044's invented-fixture lane passed 90 backend
