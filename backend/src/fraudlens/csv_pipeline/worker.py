@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-import logging
 import multiprocessing
 import os
 import shutil
@@ -19,6 +18,7 @@ from fraudlens.csv_pipeline.contracts import (
     JobKind,
 )
 from fraudlens.csv_pipeline.ingestion import FileFailure, ingest_and_publish, parse_csv
+from fraudlens.csv_pipeline.observability import emit_stage_event, safe_code
 from fraudlens.csv_pipeline.quality import assess_records
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository, ExecutionLease
 from fraudlens.csv_pipeline.settings import PipelineSettings, load_settings
@@ -40,6 +40,10 @@ def _stage_process(database_path: str, storage_root: str, lease: ExecutionLease,
         details = repository.get_job_details(lease.job_id)
         if details is None:
             send.send(('failed', 'JOB_UNAVAILABLE'))
+            return
+        if details['kind'] == JobKind.MONITORING.value:
+            succeeded = _monitor_request(repository, lease)
+            send.send(('succeeded', None) if succeeded else ('failed', 'MONITORING_FAILED'))
             return
         source_digest = details['source_digest']
         source_path = blobs.path_for(source_digest)
@@ -186,8 +190,22 @@ def _predict_preparation(repository: CsvPipelineRepository, blobs: BlobStore,
         repository.publish_predictions(lease, predictions)
         return True
     except Exception:
-        logging.getLogger(__name__).exception('CSV prediction stage failed safely')
         repository.fail_execution(lease, reason='MODEL_UNAVAILABLE')
+        return False
+
+
+def _monitor_request(repository: CsvPipelineRepository, lease: ExecutionLease) -> bool:
+    """Publish the report and job success atomically under the current fence."""
+    from fraudlens.csv_pipeline.repository import StaleLeaseError
+
+    try:
+        repository.publish_monitoring(lease)
+        return True
+    except StaleLeaseError:
+        return False
+    except Exception:
+        # Never log traceback, paths, report contents or exception messages.
+        repository.fail_execution(lease, reason='MONITORING_FAILED')
         return False
 
 
@@ -222,17 +240,28 @@ class CsvPipelineWorker:
 
     def run_once(self) -> bool:
         """Run one queued job; false means no lease was available."""
-        if self.stage_deadline_seconds <= 0:
-            # A zero deadline is an explicit operator/test value; still acquire and
-            # durably fail a job rather than leaving it invisible.
-            lease = self.repository.claim_next()
-            if lease is None:
-                return False
-            self.repository.fail_execution(lease, reason='STAGE_TIMEOUT')
-            return True
         lease = self.repository.claim_next()
         if lease is None:
             return False
+        started = time.monotonic()
+        details = self.repository.get_job_details(lease.job_id)
+        emit_stage_event(job_id=str(lease.job_id), stage=details['stage'], code='STARTED',
+                         attempt=details['attempt'], duration_seconds=0.0)
+        try:
+            return self._execute_claimed(lease)
+        finally:
+            latest = self.repository.get_job_details(lease.job_id)
+            status_code = {'succeeded': 'SUCCEEDED', 'failed': 'FAILED'}.get(latest['status'], 'LEASE_ACTIVE')
+            emit_stage_event(job_id=str(lease.job_id), stage=details['stage'],
+                code=safe_code(latest['reason']) or status_code,
+                attempt=details['attempt'], duration_seconds=max(0.0, time.monotonic() - started))
+
+    def _execute_claimed(self, lease: ExecutionLease) -> bool:
+        if self.stage_deadline_seconds <= 0:
+            # A zero deadline is an explicit operator/test value; still acquire and
+            # durably fail a job rather than leaving it invisible.
+            self.repository.fail_execution(lease, reason='STAGE_TIMEOUT')
+            return True
         try:
             free = shutil.disk_usage(self.repository.database_path.parent).free
             if free < self.minimum_free_bytes:

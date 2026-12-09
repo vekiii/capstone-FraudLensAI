@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from uuid import UUID
 
@@ -13,9 +14,11 @@ from fraudlens.csv_pipeline.contracts import (
     MAX_SOURCE_BYTES,
     IdempotencyRequest,
     JobKind,
+    MonitoringRequestContract,
     PreparationRequestContract,
 )
 from fraudlens.csv_pipeline.lineage import reproduce_prediction, resolve_prediction_lineage
+from fraudlens.csv_pipeline.observability import emit_service_event, operations_snapshot, safe_code
 from fraudlens.csv_pipeline.registry import release_readiness
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
@@ -319,9 +322,113 @@ def operations(request: Request):
     if isinstance(initialized, JSONResponse):
         return initialized
     _, repository = initialized
-    with repository.connection() as connection:
-        total = connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
-    return {'queue_size': total}
+    if set(request.query_params) - {'limit'} or len(request.query_params.getlist('limit')) > 1:
+        return _error(422, 'invalid_request', 'Operations query is invalid.')
+    try:
+        limit_text = request.query_params.get('limit', '20')
+        if not limit_text.isascii() or not limit_text.isdecimal():
+            raise ValueError('invalid limit')
+        limit = int(limit_text)
+        if not 1 <= limit <= 100:
+            raise ValueError('invalid limit')
+    except ValueError:
+        return _error(422, 'invalid_request', 'Operations limit must be between 1 and 100.')
+    try:
+        return operations_snapshot(repository, limit=limit)
+    except Exception:
+        emit_service_event('OPERATIONS_UNAVAILABLE')
+        return _error(503, 'pipeline_unavailable', 'Operations are temporarily unavailable.', True)
+
+
+async def _submit_monitoring(request: Request, source_id: str, *, prediction: bool):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    settings, repository = initialized
+    blocked = _mutation_guard(request, settings)
+    if blocked:
+        return blocked
+    try:
+        UUID(source_id)
+        if request.query_params or request.headers.get('content-type', '').split(';')[0] != 'application/json':
+            raise ValueError('invalid monitoring request')
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 1024:
+                raise ValueError('monitoring request exceeds bounded envelope')
+            body.extend(chunk)
+        declaration = MonitoringRequestContract.model_validate(json.loads(body))
+        preparation_id = source_id
+        if prediction:
+            run = repository.get_prediction_request(source_id)
+            if run is None:
+                raise KeyError('source_not_found')
+            preparation_id = run['preparation_id']
+        receipt = repository.submit_monitoring(
+            preparation_id=preparation_id, reference_id=declaration.reference_id,
+            prediction_run_id=source_id if prediction else None,
+            idempotency_key=request.headers.get('idempotency-key', ''),
+        )
+        return JSONResponse(status_code=202, content=receipt)
+    except IdempotencyConflict:
+        return _error(409, 'idempotency_conflict', 'Monitoring key conflicts with existing input.')
+    except QueueCapacityError:
+        return _error(429, 'queue_full', 'CSV pipeline queue is full.', True)
+    except KeyError:
+        return _error(404, 'not_found', 'Monitoring source was not found.')
+    except (ValueError, TypeError) as exc:
+        if str(exc) == 'monitoring_version_mismatch':
+            return _error(409, 'version_mismatch', 'Reference and target versions are incompatible.')
+        if str(exc) == 'monitoring_source_not_ready':
+            return _error(409, 'not_ready', 'Monitoring source is not complete.')
+        return _error(422, 'invalid_request', 'Monitoring request is invalid.')
+    except Exception:
+        emit_service_event('MONITORING_UNAVAILABLE')
+        return _error(503, 'pipeline_unavailable', 'Monitoring could not be accepted.', True)
+
+
+@router.post('/runs/{run_id}/monitoring')
+async def monitor_preparation(run_id: str, request: Request):
+    return await _submit_monitoring(request, run_id, prediction=False)
+
+
+@router.post('/prediction-runs/{prediction_run_id}/monitoring')
+async def monitor_prediction(prediction_run_id: str, request: Request):
+    return await _submit_monitoring(request, prediction_run_id, prediction=True)
+
+
+@router.get('/monitoring/{monitoring_id}')
+def get_monitoring(monitoring_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    try:
+        UUID(monitoring_id)
+        if request.query_params:
+            raise ValueError('unsupported query')
+    except ValueError:
+        return _error(422, 'invalid_request', 'Monitoring identifier or query is invalid.')
+    try:
+        pending = repository.get_monitoring_request(monitoring_id)
+        receipt = repository.get_monitoring_report(monitoring_id) if pending is None or pending['status'] == 'succeeded' else None
+        if receipt is None and pending is None:
+            return _error(404, 'not_found', 'Monitoring report was not found.')
+        if pending is not None and pending['status'] == 'succeeded' and receipt is None:
+            raise RuntimeError('missing publication')
+        return {
+            'monitoring_id': monitoring_id,
+            'job_id': None if pending is None else pending['job_id'],
+            'reference_id': receipt['requested_reference_id'] if pending is None else pending['reference_id'],
+            'target_preparation_id': receipt['preparation_id'] if pending is None else pending['preparation_id'],
+            'target_prediction_run_id': receipt['prediction_run_id'] if pending is None else pending['prediction_run_id'],
+            'status': receipt['status'] if receipt is not None else pending['status'],
+            'reason': receipt['reason'] if receipt is not None else safe_code(pending['reason']),
+            'report': None if receipt is None else receipt['report'],
+        }
+    except Exception:
+        emit_service_event('MONITORING_UNAVAILABLE')
+        return _error(503, 'pipeline_unavailable', 'Monitoring report is temporarily unavailable.', True)
 
 
 @router.get('/releases')

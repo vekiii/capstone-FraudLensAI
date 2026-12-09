@@ -53,6 +53,10 @@ class JobKind(StrEnum):
     MONITORING = 'monitoring'
 
 
+class MonitoringRequestContract(ClosedContract):
+    reference_id: UUID | None
+
+
 class JobStatus(StrEnum):
     QUEUED = 'queued'
     RUNNING = 'running'

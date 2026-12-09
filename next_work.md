@@ -1,3 +1,22 @@
+## Feature 008 US5 T047 implementation — 2026-12-09
+
+T047 adds queued data-only/prediction monitoring requests, immutable source/
+reference snapshots, atomic fenced report/job publication, durable attempt
+timings, bounded operations/readiness/quality summaries and safe structured logs.
+Both preparation and prediction monitoring routes are documented in the HTTP
+contract. Computation occurs before the short write transaction so heartbeats
+can proceed. Missing-reference resolution never silently refreshes.
+
+Verification: 13 intended RED failures/1 existing pass; first GREEN14. Review
+heartbeat test reproduced a database lock before the fix. Final CSV fixture
+regression: **325 passed**, including18 operations cases; Ruff/diff checks pass.
+Actual-model lane is explicitly excluded/unverified. No real labels/model data
+were accessed. See [M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md).
+
+**Next step:** T048 intended-RED MonitoringPanel tests only; implementation stays
+T049. Existing T037/B2/T042/T044 and actual artifact/browser/human-review gates
+remain open.
+
 ## Feature 008 US5 T045–T046 complete — 2026-12-09
 
 T045 intended RED is committed as ac5bd83. T046 implements frozen linear-decile,

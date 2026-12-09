@@ -154,3 +154,93 @@ T045 and T046 are complete in the invented-data/reference-storage scope. Next
 implementation unit is T047 (monitoring stage, bounded routes and safe logs).
 All existing CSV regression tests in the fixture lane passed; actual artifact,
 calibration and browser verification blockers remain recorded separately.
+
+## T047 worker, bounded HTTP and safe observability — 2026-12-09
+
+Request: [T047/T048 original prompt](../../prompts/development/2026-12-09-csv-mlops-t047-t048.md).
+Read current AGENTS, next_work, task statuses, FR-012/013, SC-005, monitoring
+and HTTP contracts, existing lease/retry code, T046 storage and worker tests.
+
+T047 first added 14 tests; intended RED was **13 failures/1 pass**. Failures
+were missing operations fields/query bounds, missing submission/read routes and
+safe structured logger. The existing generic not-found response already passed.
+Fixture collection/initialization succeeded; all inputs are invented. After
+implementation, all 14 passed in 114.48s, including actual spawned worker
+execution on synthetic stored features. Ruff found two routine issues (unused
+worker logging import and test imports), both fixed. Four additional checks
+cover deadline/retry/redaction, incompatible sources/prediction not-found,
+frozen missing-reference resolution and heartbeat concurrency. The heartbeat
+test first failed with SQLite database locked, proving computation was holding
+the writer lock. Moved feature snapshot reads, calculation and blob publication
+before the short fenced report/job-success transaction; WAL heartbeat writes
+can now proceed during computation. No acceptance test was weakened.
+
+Implemented:
+
+- `V006__monitoring_execution.sql` adds immutable request snapshots and a durable
+  attempt-start/finish ledger via job transition triggers. Old migrations are
+  unchanged. Existing scoped migrations, singleton lease, heartbeat10s,
+  lease60s, three attempts, timeout120s and 10-entry queue remain in force.
+- Monitoring requests snapshot explicit reference resolution/digest and target
+  digest. Missing references stay missing for that request even if registered
+  later. Idempotency keys bind the snapshot; repeats are accepted even when the
+  queue is full. Changed input conflicts. The monitoring worker consumes only
+  published feature/score resources; it does not reread raw CSV or labels.
+- Report publication rechecks the lease fence before atomically inserting the
+  report, completing the job and clearing the lease. Failure-before-commit
+  leaves no visible report; retries reuse the request and retain prior attempts.
+  Stale publishers cannot complete a report. No automatic orphan deletion.
+- Added preparation-based `POST /runs/{id}/monitoring` so the approved data-only
+  milestone works without model artifacts. The existing planned prediction route
+  is also implemented. Both use origin/client guards, idempotency, closed UUID-or-
+  null reference declarations, JSON-only envelopes <=1024 bytes, no query fields
+  and safe errors. Unknown/missing references and small samples produce explicit
+  unavailable reports; known incompatible versions reject with409.
+- `GET /monitoring/{id}` projects queued/running/failed state with null report,
+  or a verified complete/unavailable aggregate report after DB publication.
+  UUID/query validation and missing/integrity/storage failures use safe envelopes;
+  exception messages, private paths and label data are never echoed.
+- Operations retains queue_size and adds queued/running/failed/retried counts,
+  closed error-code totals, stage duration totals, recent safe job receipts,
+  quality-count trends and projected model readiness. Limit defaults20 and must
+  be1..100; duplicate/unknown query fields reject. Recent jobs/trends are each
+  bounded by limit; duration groups have only four stages and errors use fixed
+  codes (unrecognized => OTHER). Job UUIDs are receipt IDs, not metric dimensions.
+  Retried count counts jobs actually attempted more than once. Active/historical
+  unmeasured duration stays null; completed duration uses UTC attempt times and
+  SQLite's timestamp resolution, not upload latency or heartbeat timestamps.
+- Structured worker logs allow only job UUID, closed stage/code, attempt,
+  finite nonnegative duration and version. Service failures emit only a closed
+  code and version. Removed prediction-stage traceback logging so native errors
+  cannot leak arbitrary input/path text. No event/account IDs, raw cells, labels,
+  paths, secrets or exception strings are logging/metric dimensions.
+
+Updated the HTTP contract with the data-only submission and exact receipt/
+operations shapes; no unrelated application behavior or new dependencies.
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t047-red backend/tests/csv_pipeline/test_operations.py -q --tb=short
+# 13 intended failures, 1 pre-existing safe-envelope pass.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t047-green backend/tests/csv_pipeline/test_operations.py -q --tb=short
+# First implementation GREEN: 14 passed.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t047-heartbeat-red backend/tests/csv_pipeline/test_operations.py -k computation_does_not_block -q --tb=short
+# Intended review RED: 1 database-is-locked failure, 17 deselected.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t047-final backend/tests/csv_pipeline --ignore=backend/tests/csv_pipeline/test_actual_model.py -q --tb=short
+# 325 passed in 179.43s, including all 18 operations cases and the 52 monitoring
+# calculation/storage cases. Actual-model lane explicitly excluded/unverified.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t047-envelope backend/tests/csv_pipeline/test_operations.py -k 'requests_reject or computation_does_not_block or timeout_attempts' -q --tb=short
+# 3 passed, 15 deselected after the final pre-copy body-size guard and additional
+# oversized/non-JSON envelope assertions.
+uv run --locked ruff check backend/src/fraudlens/csv_pipeline backend/tests/csv_pipeline/test_operations.py backend/tests/csv_pipeline/test_storage.py
+# Passed after the two import fixes.
+git diff --check
+# Passed; configured LF-to-CRLF notices only.
+```
+
+Environment: Python3.14.10, uv0.13.8, Windows local worker. All databases and
+artifacts used for checks are temporary synthetic inputs under ignored paths.
+No original artifact/labels were accessed and no actual calibration or model
+performance was measured. Actual-model lane remains explicitly unverified.
+Monitoring UI and CLI reference/performance commands remain T049; browser
+recovery drills/human review remain T050. T037/B2/T042/T044 blockers persist.

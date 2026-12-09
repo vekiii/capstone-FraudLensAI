@@ -1424,6 +1424,101 @@ class CsvPipelineRepository:
                 'source_count': prep['source_count'], 'rejected_count': prep['rejected_count'],
                 'status': prep['status']}
 
+    def submit_monitoring(self, *, preparation_id: UUID | str, reference_id: UUID | str | None,
+                          idempotency_key: str, prediction_run_id: UUID | str | None = None) -> dict[str, str]:
+        self._require_initialized()
+        from fraudlens.csv_pipeline.monitoring import document_digest
+
+        preparation = str(UUID(str(preparation_id)))
+        prediction = None if prediction_run_id is None else str(UUID(str(prediction_run_id)))
+        reference = None if reference_id is None else str(UUID(str(reference_id)))
+        IdempotencyRequest(idempotency_key=idempotency_key, request_fingerprint='0' * 64)
+        baseline = None if reference is None else self.get_monitoring_reference(reference)
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            source = connection.execute(
+                'SELECT p.*,d.source_digest,d.schema_version,d.cleaning_version,'
+                '(SELECT feature_version FROM feature_records WHERE preparation_id=p.id LIMIT 1) AS feature_version '
+                'FROM preparation_runs p JOIN datasets d ON d.id=p.dataset_id WHERE p.id=?',
+                (preparation,),
+            ).fetchone()
+            if source is None:
+                raise KeyError('monitoring_source_not_found')
+            if source['status'] not in {'complete', 'incomplete'}:
+                raise ValueError('monitoring_source_not_ready')
+            target_digest = source['feature_digest']
+            model_id, model_digest, calibration_id, calibration_digest = None, None, None, None
+            if prediction is not None:
+                run = connection.execute(
+                    'SELECT * FROM prediction_runs WHERE id=? AND preparation_id=? AND status=\'succeeded\'',
+                    (prediction, preparation),
+                ).fetchone()
+                if run is None or run['semantic_digest'] is None:
+                    raise ValueError('monitoring_source_not_ready')
+                target_digest = run['semantic_digest']
+                model_id, model_digest, calibration_id = run['model_id'], run['model_sha256'], run['calibration_artifact_id']
+                if calibration_id is not None:
+                    artifact = connection.execute('SELECT artifact_sha256 FROM artifact_versions WHERE artifact_id=?',
+                                                  (calibration_id,)).fetchone()
+                    if artifact is None:
+                        raise ValueError('monitoring_source_not_ready')
+                    calibration_digest = artifact['artifact_sha256']
+            versions = {'schema_version': source['schema_version'], 'cleaning_version': source['cleaning_version'],
+                        'feature_version': source['feature_version'], 'model_id': model_id, 'model_sha256': model_digest,
+                        'calibration_id': calibration_id, 'calibration_sha256': calibration_digest}
+            if baseline is not None:
+                pinned = baseline['profile']['versions']
+                keys = versions if pinned['model_id'] is not None else ('schema_version', 'cleaning_version', 'feature_version')
+                if any(pinned[key] != versions[key] for key in keys):
+                    raise ValueError('monitoring_version_mismatch')
+            ref_digest = None if baseline is None else baseline['profile_digest']
+            fingerprint = document_digest({'preparation_id': preparation, 'prediction_id': prediction,
+                'reference_id': reference, 'reference_digest': ref_digest, 'target_digest': target_digest,
+                'versions': versions, 'config_digest': source['config_digest']})
+            old = connection.execute(
+                'SELECT j.id,j.status,m.id AS monitoring_id,j.request_fingerprint FROM jobs j '
+                'JOIN monitoring_requests m ON m.job_id=j.id WHERE j.kind=\'monitoring\' AND j.idempotency_key=?',
+                (idempotency_key,),
+            ).fetchone()
+            if old is not None:
+                if old['request_fingerprint'] != fingerprint:
+                    raise IdempotencyConflict('monitoring key conflicts')
+                return {'job_id': old['id'], 'monitoring_id': old['monitoring_id'], 'status': old['status']}
+            if connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= MAX_QUEUED_JOBS:
+                raise QueueCapacityError('CSV pipeline queue is full')
+            job_id, identifier = str(uuid4()), str(uuid4())
+            stamp = _utc_text(datetime.now(timezone.utc))
+            connection.execute(
+                'INSERT INTO jobs(id,kind,request_fingerprint,idempotency_key,source_digest,status,stage,attempt,'
+                'lease_generation,dataset_id,created_at_utc,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                (job_id, 'monitoring', fingerprint, idempotency_key, source['source_digest'], 'queued', 'monitoring',
+                 0, 0, source['dataset_id'], stamp, stamp),
+            )
+            connection.execute('INSERT INTO monitoring_requests VALUES (?,?,?,?,?,?,?,?)',
+                (identifier, job_id, preparation, prediction, reference, ref_digest, target_digest, fingerprint))
+            connection.commit()
+        return {'job_id': job_id, 'monitoring_id': identifier, 'status': 'queued'}
+
+    def get_monitoring_request(self, identifier: UUID | str) -> dict[str, object] | None:
+        self._require_initialized()
+        normalized = str(UUID(str(identifier)))
+        with self.connection() as connection:
+            row = connection.execute(
+                'SELECT m.*,j.status,j.reason,j.attempt FROM monitoring_requests m JOIN jobs j ON j.id=m.job_id '
+                'WHERE m.id=? OR m.job_id=?', (normalized, normalized),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def publish_monitoring(self, lease: ExecutionLease) -> dict[str, object]:
+        request = self.get_monitoring_request(lease.job_id)
+        if request is None:
+            raise RepositoryError('monitoring request is unavailable')
+        return self.create_monitoring_report(
+            report_id=request['id'], target_preparation_id=request['preparation_id'],
+            reference_id=request['reference_id'], target_prediction_run_id=request['prediction_run_id'],
+            _lease=lease, _reference_missing=request['reference_digest'] is None,
+        )
+
     def register_monitoring_reference(self, *, reference_id: UUID | str,
                                       preparation_id: UUID | str,
                                       vocabularies: dict[str, list[str]], approval_ref: str,
@@ -1476,7 +1571,9 @@ class CsvPipelineRepository:
     def create_monitoring_report(self, *, report_id: UUID | str,
                                  target_preparation_id: UUID | str,
                                  reference_id: UUID | str | None,
-                                 target_prediction_run_id: UUID | str | None = None) -> dict[str, object]:
+                                 target_prediction_run_id: UUID | str | None = None,
+                                 _lease: ExecutionLease | None = None,
+                                 _reference_missing: bool = False) -> dict[str, object]:
         """Publish a complete immutable aggregate report against an explicit baseline."""
         self._require_initialized()
         from fraudlens.csv_pipeline.monitoring import canonical_json, compare_reference
@@ -1485,19 +1582,33 @@ class CsvPipelineRepository:
         preparation = str(UUID(str(target_preparation_id)))
         prediction = None if target_prediction_run_id is None else str(UUID(str(target_prediction_run_id)))
         requested = None if reference_id is None else str(UUID(str(reference_id)))
-        reference = None if requested is None else self.get_monitoring_reference(requested)
+        reference = None if requested is None or _reference_missing else self.get_monitoring_reference(requested)
         now = _utc_text(datetime.now(timezone.utc))
         with self.connection() as connection:
-            connection.execute('BEGIN IMMEDIATE')
+            # WAL read snapshot leaves supervisor heartbeat writes available.
+            connection.execute('BEGIN')
+            if _lease is not None:
+                self._check_fence(connection, _lease, datetime.now(timezone.utc))
             if connection.execute('SELECT 1 FROM monitoring_reports WHERE id=?', (identifier,)).fetchone():
                 raise RepositoryError('monitoring report identity is immutable')
             source = self._monitoring_source(connection, preparation, prediction)
-            report = compare_reference(
-                None if reference is None else reference['profile'], source['rows'],
-                versions=source['versions'], source_digest=source['source_digest'],
-                source_count=source['source_count'], rejected_count=source['rejected_count'],
-            )
-            blob = self.blob_store.put(canonical_json(report).encode('ascii'))
+            if _lease is not None:
+                snapshot = connection.execute('SELECT * FROM monitoring_requests WHERE job_id=?',
+                                              (str(_lease.job_id),)).fetchone()
+                current_ref = None if reference is None else reference['profile_digest']
+                if (snapshot is None or snapshot['id'] != identifier or snapshot['target_digest'] != source['source_digest']
+                        or snapshot['reference_digest'] != current_ref):
+                    raise RepositoryError('monitoring source snapshot changed')
+        report = compare_reference(
+            None if reference is None else reference['profile'], source['rows'],
+            versions=source['versions'], source_digest=source['source_digest'],
+            source_count=source['source_count'], rejected_count=source['rejected_count'],
+        )
+        blob = self.blob_store.put(canonical_json(report).encode('ascii'))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if _lease is not None:
+                self._check_fence(connection, _lease, datetime.now(timezone.utc))
             connection.execute(
                 'INSERT INTO monitoring_reports '
                 '(id,reference_id,requested_reference_id,preparation_id,prediction_run_id,status,reason,'
@@ -1505,6 +1616,12 @@ class CsvPipelineRepository:
                 (identifier, None if reference is None else requested, requested, preparation, prediction,
                  report['status'], report['reason'], report['semantic_digest'], blob.digest, now),
             )
+            if _lease is not None:
+                self._check_fence(connection, _lease, datetime.now(timezone.utc))
+                connection.execute("UPDATE jobs SET status='succeeded',reason=NULL,updated_at_utc=? WHERE id=?",
+                                   (_utc_text(datetime.now(timezone.utc)), str(_lease.job_id)))
+                connection.execute('DELETE FROM execution_lease WHERE job_id=? AND generation=?',
+                                   (str(_lease.job_id), _lease.generation))
             connection.commit()
         return self.get_monitoring_report(identifier)
 
