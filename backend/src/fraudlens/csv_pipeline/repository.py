@@ -1433,9 +1433,23 @@ class CsvPipelineRepository:
         prediction = None if prediction_run_id is None else str(UUID(str(prediction_run_id)))
         reference = None if reference_id is None else str(UUID(str(reference_id)))
         IdempotencyRequest(idempotency_key=idempotency_key, request_fingerprint='0' * 64)
-        baseline = None if reference is None else self.get_monitoring_reference(reference)
         with self.connection() as connection:
             connection.execute('BEGIN IMMEDIATE')
+            # Resolve a repeated client request from its frozen snapshot before
+            # consulting a reference that may have been registered since then.
+            old = connection.execute(
+                'SELECT j.id,j.status,m.id AS monitoring_id,m.preparation_id,'
+                'm.prediction_run_id,m.reference_id FROM jobs j '
+                'JOIN monitoring_requests m ON m.job_id=j.id '
+                'WHERE j.kind=\'monitoring\' AND j.idempotency_key=?',
+                (idempotency_key,),
+            ).fetchone()
+            if old is not None:
+                if (old['preparation_id'], old['prediction_run_id'], old['reference_id']) != (
+                        preparation, prediction, reference):
+                    raise IdempotencyConflict('monitoring key conflicts')
+                return {'job_id': old['id'], 'monitoring_id': old['monitoring_id'], 'status': old['status']}
+            baseline = None if reference is None else self.get_monitoring_reference(reference)
             source = connection.execute(
                 'SELECT p.*,d.source_digest,d.schema_version,d.cleaning_version,'
                 '(SELECT feature_version FROM feature_records WHERE preparation_id=p.id LIMIT 1) AS feature_version '
@@ -1475,15 +1489,6 @@ class CsvPipelineRepository:
             fingerprint = document_digest({'preparation_id': preparation, 'prediction_id': prediction,
                 'reference_id': reference, 'reference_digest': ref_digest, 'target_digest': target_digest,
                 'versions': versions, 'config_digest': source['config_digest']})
-            old = connection.execute(
-                'SELECT j.id,j.status,m.id AS monitoring_id,j.request_fingerprint FROM jobs j '
-                'JOIN monitoring_requests m ON m.job_id=j.id WHERE j.kind=\'monitoring\' AND j.idempotency_key=?',
-                (idempotency_key,),
-            ).fetchone()
-            if old is not None:
-                if old['request_fingerprint'] != fingerprint:
-                    raise IdempotencyConflict('monitoring key conflicts')
-                return {'job_id': old['id'], 'monitoring_id': old['monitoring_id'], 'status': old['status']}
             if connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= MAX_QUEUED_JOBS:
                 raise QueueCapacityError('CSV pipeline queue is full')
             job_id, identifier = str(uuid4()), str(uuid4())

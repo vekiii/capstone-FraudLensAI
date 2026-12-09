@@ -1,3 +1,28 @@
+## Feature 008 Phase 7 reviewed; T049/T050 remain partial — 2026-12-09
+
+Reviewed T045–T050 against contracts, code and evidence. Fixed four defects:
+repeated requests now keep their frozen missing-reference resolution after later
+registration; frontend rejects inconsistent bin/count/missing-rate aggregates;
+transient status reads can be refreshed without creating a job; entirely
+unobserved distributions no longer claim stability. RED failures were observed
+before fixes. Final **331 backend fixture / 350 web tests passed**; build,
+typecheck and Ruff passed. Fresh isolated API/worker recovery reproduced stable
+distance 0 / amount-shift distance 1 and successful attempt-2 publication after
+61 real seconds, with historical report preserved. No model/label access.
+
+See [Phase 7 review](evidence/tasks/csv-mlops-phase7-review.md) and
+[M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md). T045–T048 are complete.
+T049 was corrected to partial: UI/reference CLI work, but the authorized delayed-
+performance executor/aggregate persistence is still unimplemented; its safe
+unavailable response is not full execution. T050 stays partial: no interactive
+browser runtime/node_repl, so API/jsdom checks do not close browser review.
+T037/B2/T042/T044, approved-model and peer-review gates remain unresolved.
+
+**Next step:** finish T049's restricted executor using invented inputs and the
+frozen authorization/hash/join/exclusion boundary, retaining the B2 gate before
+actual label execution; arrange real-browser T050 verification when tooling is
+available. Do not begin Phase 8 without a new request.
+
 ## Feature 008 T050 measured API recovery; browser gate open — 2026-12-09
 
 T049 is committed as `050c329`. T050's isolated API/worker supplement passed:

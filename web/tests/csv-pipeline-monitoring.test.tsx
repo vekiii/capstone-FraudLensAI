@@ -2,6 +2,7 @@
 import { act, createElement, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { decodeMonitoring } from '../src/csv-pipeline/contracts';
 
 const runId = '00000000-0000-4000-8000-000000000071';
 const referenceId = '00000000-0000-4000-8000-000000000072';
@@ -249,4 +250,63 @@ it.each(['labels', 'nonfinite', 'counts'])('rejects invalid %s aggregates withou
   mockService(receipt(report)); const node = mount(await loadPanel()); await requestReport(node);
   expect(node.textContent).toMatch(/invalid response|invalid report/i);
   expect(node.textContent).not.toContain('private-label-sentinel');
+});
+
+it.each(['unaccounted_rows', 'wrong_bin_kind', 'duplicate_edges', 'descending_decimal_edges', 'empty_with_distance'])
+('rejects inconsistent monitoring aggregate: %s', kind => {
+  const value = receipt();
+  const field = value.report!.fields!.sender_out_count_24h;
+  const bins = field.bins as unknown as Record<string, unknown>;
+  if (kind === 'unaccounted_rows') field.target_counts = [0, 900, 0];
+  if (kind === 'wrong_bin_kind') field.bins = { kind: 'categorical', categories: ['a', 'b', '__UNKNOWN__'] };
+  if (kind === 'duplicate_edges' || kind === 'descending_decimal_edges') {
+    Object.assign(bins, { kind: 'numeric', edges: ['-infinity', '9999999999999999999.000002',
+      kind === 'duplicate_edges' ? '9999999999999999999.000002' : '9999999999999999999.000001', '+infinity'] });
+    delete bins.value;
+  }
+  if (kind === 'empty_with_distance') {
+    field.target_counts = [0, 0, 0];
+    value.report!.rates!['sender_out_count_24h.missing'] = { reference: 0, target: 1, delta: 1, warning: true };
+    value.report!.warning = true;
+  }
+  expect(() => decodeMonitoring(value)).toThrow(/invalid response/i);
+});
+
+it('refreshes a temporarily unavailable monitoring receipt without submitting another job', async () => {
+  let reads = 0;
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/operations')) return response(operations);
+    if (init?.method === 'POST') return response({ job_id: jobId, monitoring_id: monitoringId, status: 'queued' }, 202);
+    reads += 1;
+    return reads === 1 ? response({ error: { code: 'storage_unavailable', message: 'private-sentinel', retryable: true } }, 503) : response(receipt());
+  });
+  vi.stubGlobal('fetch', fetch);
+  const node = mount(await loadPanel()); await requestReport(node);
+  const refresh = [...node.querySelectorAll('button')].find(button => /refresh monitoring status/i.test(button.textContent ?? ''));
+  expect(refresh).toBeDefined();
+  await act(async () => { refresh!.click(); });
+  expect(node.textContent).toMatch(/no drift warning/i);
+  expect(node.textContent).not.toContain('private-sentinel');
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+});
+
+it('does not describe entirely unobserved distributions as stable', async () => {
+  const report = comparison();
+  for (const [name, field] of Object.entries(report.fields!)) {
+    field.reference_counts.fill(0); field.target_counts.fill(0);
+    Object.assign(field, { distance: null, reason: 'no_observed_values', warning: null });
+    report.rates![`${name}.missing`] = { reference: 1, target: 1, delta: 0, warning: false };
+  }
+  mockService(receipt(report)); const node = mount(await loadPanel()); await requestReport(node);
+  expect(node.textContent).toMatch(/no observed distributions|distribution comparison unavailable/i);
+  expect(node.textContent).not.toMatch(/stable distributions|no drift warning/i);
+});
+
+it('accepts exact increasing decimal edges and reconciled missing records', () => {
+  const value = receipt(); const field = value.report!.fields!.sender_paid_sum_same_currency_24h;
+  Object.assign(field.bins, { kind: 'numeric', edges: ['-infinity', '9999999999999999999.000001', '9999999999999999999.000002', '+infinity'] });
+  delete field.bins.value;
+  field.target_counts = [0, 950, 0];
+  value.report!.rates!['sender_paid_sum_same_currency_24h.missing'] = { reference: 0, target: 0.05, delta: 0.05, warning: false };
+  expect(decodeMonitoring(value).report?.warning).toBe(false);
 });

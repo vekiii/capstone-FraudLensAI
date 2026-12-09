@@ -16,7 +16,8 @@ export function MonitoringPanel({ runId, predictionRunId = null }: Props) {
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stop = () => { generation.current += 1; if (timer.current) clearTimeout(timer.current); };
+  const refreshRead = useRef<(() => Promise<void>) | null>(null);
+  const stop = () => { generation.current += 1; refreshRead.current = null; if (timer.current) clearTimeout(timer.current); };
   useEffect(() => {
     stop(); setResult(null); setMessage(null); setBusy(false);
     setOperations(null); setOperationsError(false);
@@ -35,6 +36,7 @@ export function MonitoringPanel({ runId, predictionRunId = null }: Props) {
       const receipt = await requestMonitoring(runId, referenceId.trim(), predictionRunId);
       async function refresh() {
         if (generation.current !== current) return;
+        setMessage(null); setBusy(true);
         try {
           const value = await getMonitoring(receipt.monitoring_id);
           if (generation.current !== current) return;
@@ -57,6 +59,7 @@ export function MonitoringPanel({ runId, predictionRunId = null }: Props) {
         setBusy(false); setResult(null);
         setMessage(error instanceof CsvPipelineApiError ? error.message : 'The CSV service returned an invalid response.');
       }
+      refreshRead.current = refresh;
       await refresh();
     } catch (error) {
       if (generation.current === current) {
@@ -78,6 +81,7 @@ export function MonitoringPanel({ runId, predictionRunId = null }: Props) {
       <button disabled={!runId || busy || !referenceId.trim()} type="submit">Compare distributions</button>
     </form>
     {message && <p role="alert">{message}</p>}
+    {message && refreshRead.current && !busy && <button type="button" onClick={() => { void refreshRead.current?.(); }}>Refresh monitoring status</button>}
     {busy && <p role="status">Monitoring {result?.status ?? 'queued'}; waiting for the worker. No comparison is available until publication.</p>}
     {result && <p>Monitoring status: {result.status}{result.reason && `; ${text(result.reason)}`}.</p>}
     {report && <>
@@ -90,7 +94,10 @@ export function MonitoringPanel({ runId, predictionRunId = null }: Props) {
       <p>Population drift is a heuristic, not evidence of predictive degradation. Currency mix can influence currency-scoped amount distributions.</p>
       <p>Performance unavailable: approved labels unavailable. No accuracy is inferred from model scores or analyst decisions.</p>
       {report.status === 'unavailable' ? <p>Comparison unavailable: {text(report.reason!)}. Distances are unavailable.</p> : <>
-        <p>{report.warning ? 'Distribution warning: inspect the flagged fields and rates.' : 'No drift warning: stable distributions under the frozen policy.'}</p>
+        <p>{report.warning ? 'Distribution warning: inspect the flagged fields and rates.' :
+          Object.values(report.fields!).some(field => field.distance !== null) ?
+            'No drift warning: observed distributions are stable under the frozen policy; inspect any unavailable fields.' :
+            'Distribution comparison unavailable: no observed distributions. Missing-value rates remain available.'}</p>
         <p>Warnings use Jensen-Shannon distance &gt; 0.1 or rate increase &gt; 0.05.</p>
         <table><caption>Frozen bins and base-2 Jensen-Shannon distances</caption>
           <thead><tr><th>Field</th><th>Bins</th><th>Reference counts</th><th>Target counts</th><th>Distance</th><th>Status</th></tr></thead>

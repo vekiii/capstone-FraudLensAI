@@ -460,3 +460,18 @@ updates to the immutable recovered report. Capture actual browser steps/results
 and any human review here. Do not replace these observations with the existing
 17 jsdom tests or decoder acceptance. Keep delayed performance unavailable until
 its separately frozen authorization is resolved. No Phase 8 task was started.
+# Phase 7 review follow-up — 2026-12-09
+
+See [full review and RED/GREEN evidence](csv-mlops-phase7-review.md). Fixed frozen
+request idempotency after later baseline registration, frontend histogram/bin
+integrity, transient read recovery without new job submission, and misleading
+stable wording for entirely unobserved fields. Regression: **331 backend fixture
+tests and 350 web tests passed**; build/typecheck/Ruff passed. Fresh isolated
+reference/shift and real lease-expiry recovery repeated successfully; current
+decoders accepted actual receipts in ignored `.cache/t050-u3oiko6u`.
+
+**Status correction:** T049 is partial, because the authorized delayed-performance
+executor is unimplemented even though safe unavailable mode exists. T050 remains
+open for actual browser observations. Earlier dated completion claims describe
+the narrower implemented UI/unavailable mode and do not close either requirement.
+Actual model/label and B2 authorization gates are unchanged; no Phase 8 work began.

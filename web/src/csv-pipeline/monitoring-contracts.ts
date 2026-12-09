@@ -90,7 +90,14 @@ function bins(value: unknown): number {
   } else {
     require(item.kind === 'score' && edges.length === 11 && edges.every((v, i) => v === String(i / 10)));
   }
-  require(edges.slice(1, -2).every((v, i) => Number(v) <= Number(edges[i + 2])));
+  // Compare canonical decimal text without collapsing high-precision edges
+  // into equal IEEE-754 floats. Quantile edges are strictly deduplicated.
+  const less = (left: string, right: string) => {
+    const [lw, lf = ''] = left.split('.'), [rw, rf = ''] = right.split('.');
+    const scale = Math.max(lf.length, rf.length);
+    return BigInt(lw + lf.padEnd(scale, '0')) < BigInt(rw + rf.padEnd(scale, '0'));
+  };
+  require(edges.slice(1, -2).every((v, i) => less(v, edges[i + 2])));
   return edges.length - 1;
 }
 export function decodeMonitoring(value: unknown): MonitoringReceipt {
@@ -133,10 +140,16 @@ export function decodeMonitoring(value: unknown): MonitoringReceipt {
     let warned = false;
     for (const name of names) {
       const field = closed(fields[name], ['bins', 'reference_counts', 'target_counts', 'distance', 'reason', 'warning']);
+      const definition = object(field.bins);
+      require(categories.includes(name) ? definition.kind === 'categorical' :
+        ['raw_score', 'calibrated_score'].includes(name) ? definition.kind === 'score' :
+        ['numeric', 'constant'].includes(String(definition.kind)));
       const length = bins(field.bins);
       for (const [key, count] of [['reference_counts', report.reference_count], ['target_counts', report.target_count]] as const) {
         const values = field[key]; require(Array.isArray(values) && values.length === length && values.every(integer) && values.reduce((sum, n) => sum + n, 0) <= count);
       }
+      const observed = (field.reference_counts as number[]).some(n => n > 0) && (field.target_counts as number[]).some(n => n > 0);
+      require(observed === (field.distance !== null));
       require(field.distance === null ? field.reason === 'no_observed_values' && field.warning === null :
         score(field.distance) && field.reason === null && field.warning === (field.distance > 0.1));
       warned ||= field.warning === true;
@@ -147,6 +160,13 @@ export function decodeMonitoring(value: unknown): MonitoringReceipt {
       require(score(r.reference) && score(r.target) && typeof r.delta === 'number' && Number.isFinite(r.delta) &&
         Math.abs(r.delta - (r.target - r.reference)) < 1e-12 && r.warning === rateWarning(r.reference, r.target));
       warned ||= r.warning === true;
+    }
+    for (const name of names) {
+      const field = object(fields[name]), missing = object(rates[`${name}.missing`]);
+      for (const [side, key, size] of [['reference', 'reference_counts', report.reference_count], ['target', 'target_counts', report.target_count]] as const) {
+        const total = (field[key] as number[]).reduce((sum, count) => sum + count, 0);
+        require(Math.abs(total / size - (1 - Number(missing[side]))) < 1e-12);
+      }
     }
     require(report.warning === warned);
   }

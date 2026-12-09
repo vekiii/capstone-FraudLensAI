@@ -246,3 +246,25 @@ def test_monitoring_computation_does_not_block_lease_heartbeat(context, monkeypa
     monkeypatch.setattr(monitoring, 'compare_reference', with_heartbeat)
     repo.publish_monitoring(lease)
     assert repo.get_job_details(lease.job_id)['status'] == 'succeeded'
+
+
+def test_idempotent_missing_reference_receipt_survives_later_registration(context):
+    client, repo, prep, _ = context
+    identifier = str(uuid4())
+    first = submit(context, reference=identifier)
+    assert first.status_code == 202
+    repo.register_monitoring_reference(reference_id=identifier, preparation_id=prep,
+        vocabularies=VOCABULARIES, approval_ref='later-approved-fixture-reference')
+    repeated = submit(context, reference=identifier)
+    assert repeated.status_code == 202
+    assert repeated.json() == first.json()
+    from fraudlens.csv_pipeline.worker import _monitor_request
+
+    assert _monitor_request(repo, repo.claim_next())
+    result = client.get(f"/api/csv-pipeline/v1/monitoring/{first.json()['monitoring_id']}").json()
+    assert result['reason'] == 'reference_missing'
+    # Same client key still identifies the same original job after publication.
+    completed = submit(context, reference=identifier)
+    assert completed.status_code == 202
+    assert completed.json()['job_id'] == first.json()['job_id']
+    assert completed.json()['status'] == 'succeeded'
