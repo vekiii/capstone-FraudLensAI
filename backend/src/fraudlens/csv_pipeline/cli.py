@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fraudlens.csv_pipeline.blobs import BlobStore
 from fraudlens.csv_pipeline.calibration_protocol import freeze_protocol
+from fraudlens.csv_pipeline.health import write_worker_heartbeat
 from fraudlens.csv_pipeline.lineage import resolve_prediction_lineage
 from fraudlens.csv_pipeline.registry import activate_release, register_model
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository
@@ -170,7 +171,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         worker = CsvPipelineWorker.from_settings(load_settings())
         while True:
+            heartbeat_path = os.environ.get('CSV_PIPELINE_WORKER_HEARTBEAT')
+            if heartbeat_path:
+                write_worker_heartbeat(Path(heartbeat_path))
             receipt = safe_receipt(worker, once=args.once)
+            if heartbeat_path:
+                write_worker_heartbeat(Path(heartbeat_path))
             print(json.dumps(receipt, sort_keys=True, separators=(',', ':')))
             if args.once:
                 return 0

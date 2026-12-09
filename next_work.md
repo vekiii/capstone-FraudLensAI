@@ -1,3 +1,30 @@
+## Feature 008 T051–T053 implemented and locally verified — 2026-12-10
+
+Fixture CI, a separate main-only trusted original-model workflow, private/generated
+file audit, pinned non-root multi-stage image, opt-in static serving and bounded
+app/worker Compose are implemented. Static/API tests and bounded heartbeat/audit
+checks: 42 passed. Web suite350/typecheck/build passed. The existing jsonschema
+runtime dependency was moved from dev to base; generated lock kept all versions
+and distribution hashes unchanged. No actual model or calibration labels read.
+
+Live isolated container check passed: /data and existing cases/simulation routes,
+expected mixed/clean counts, worker-down queue/idempotency, worker return and
+container recreation preserving reports on one named volume. Containers stopped;
+verification volume retained. See [M6 setup evidence](evidence/tasks/csv-mlops-m6-setup.md).
+
+Final full backend: **1779 passed, 2 existing skips** (Windows symlink and unavailable
+original frozen reports), actual-model module explicitly excluded/unverified.
+Label-boundary checks21 passed; lint/diff checks passed. CI uses module launch,
+importlib/helper paths and absolute inherited PYTHONPATH so subprocess checks work.
+Base images/runtime versions and effective non-root/CPU/PID/memory/read-only
+settings were actually inspected. No remote image publishing or deployment.
+
+**Next step:** T054 bounded browser harness when explicitly requested; T055/CD and
+T056 real peer reproduction remain unstarted. No GitHub dispatch, actual-model
+verification, calibration or browser/peer reproduction is claimed. Trusted runner
+and protected environment must be provisioned separately. Existing T049/T050/B2/
+original-model gates stay open; T051–T053 do not close them.
+
 ## Feature 008 Phase 7 reviewed; T049/T050 remain partial — 2026-12-09
 
 Reviewed T045–T050 against contracts, code and evidence. Fixed four defects:
