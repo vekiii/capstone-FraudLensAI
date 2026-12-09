@@ -26,6 +26,9 @@ function render(props: Parameters<typeof PredictionPanel>[0] = { datasetId: '000
   act(() => root!.render(createElement(PredictionPanel, props)));
   return node;
 }
+function rerender(props: Parameters<typeof PredictionPanel>[0]) {
+  act(() => root!.render(createElement(PredictionPanel, props)));
+}
 afterEach(() => { if (root) act(() => root?.unmount()); root = undefined; document.body.replaceChildren(); vi.unstubAllGlobals(); });
 const jsonResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 
@@ -98,6 +101,28 @@ describe('CSV preparation and prediction UI (T026 RED)', () => {
     expect(node.textContent).toContain('No approved model release is active');
     expect([...node.querySelectorAll('button')].some((button) => button.textContent?.includes('Request raw model scores'))).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/runs/') && String(url).endsWith('/predictions'))).toBe(false);
+  });
+
+  it('clears a previous preparation when the uploaded dataset changes', async () => {
+    const firstDataset = '00000000-0000-4000-8000-000000000002';
+    const nextDataset = '00000000-0000-4000-8000-000000000004';
+    const staleRunId = '00000000-0000-4000-8000-000000000005';
+    const stale = { ...run, run_id: staleRunId, dataset_id: firstDataset, status: 'incomplete',
+      scoring_eligible: false, first_scoreable_at_utc: null, feature_digest: null,
+      counts: { ...run.counts, accepted_count: 3, feature_count: 0, warmup_count: 0, scoreable_count: 0 } };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/features')
+      ? jsonResponse({ items: [], total: 0, offset: 0, limit: 100 }) : jsonResponse(stale));
+    vi.stubGlobal('fetch', fetchMock);
+    const props = { datasetId: firstDataset, runId: staleRunId };
+    const node = render(props);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(node.textContent).toContain('0 features');
+
+    rerender({ ...props, datasetId: nextDataset });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(node.textContent).not.toContain('Coverage declaration');
+    expect((node.querySelector('#csv-coverage-start') as HTMLInputElement).value).toBe('');
+    expect((node.querySelector('#csv-coverage-end') as HTMLInputElement).value).toBe('');
   });
 
   it('displays raw-only scores, immutable release identity and human-review wording', async () => {

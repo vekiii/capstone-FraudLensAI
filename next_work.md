@@ -1,3 +1,67 @@
+Feature 008 T031 is implemented and verified. The additive lineage migration
+preserves the existing V003 registry migration, records immutable base and
+calibrator versions with parent links, activation history, and semantic
+prediction snapshots. Activation/rollback use atomic revision CAS; replay
+recomputes the stored digest and verifies the result blob. T030 lineage and
+registry checks passed 16; the CSV pipeline suite passed 196 excluding the
+required original-artifact lane. Ruff passed. Details: [M3 lineage evidence]
+(evidence/tasks/csv-mlops-m3-lineage.md). Original model/manifest and labels
+remain unopened; T032 and actual-model verification remain open.
+
+**One concrete next step:** execute T032 to add safe resolved lineage and the
+reproduce CLI, then verify the lineage HTTP contract and replay behavior.
+
+Feature 008 T030 intended-RED tests are in `backend/tests/csv_pipeline/test_lineage.py`.
+The workspace-local targeted run collected without import or fixture errors:
+9 failures identify missing semantic digest/replay/parent-lineage behavior; 2
+existing blob-tamper and stale-revision checks pass. Ruff and diff checks pass.
+No production files or model/label data were touched. Details and limitations:
+[M3 lineage evidence](evidence/tasks/csv-mlops-m3-lineage.md). T030 remains
+unchecked pending implementation and green verification in T031/T032.
+
+**One concrete next step:** implement T031/T032 to satisfy the lineage tests,
+then rerun this file and the relevant CSV registry/prediction regressions.
+
+Runtime follow-up: the stale API listener was stopped and the current checkout's
+API is running on 8000 (PID 13508); health returns `ok`, and trusted release
+readiness returns HTTP 200 with `no_active_release`. The existing Vite server on
+5173 serves the current page module, so no second Vite instance is needed. The
+CSV worker is running with `PYTHONPATH=backend/src`. The initial uv global cache
+permission error was resolved by using `UV_CACHE_DIR=.cache/uv`. The newest DB
+run and both direct API and Vite-proxy GETs agree on complete, 3 features, 1
+warm-up and 2 scoreable. The 422 feature-page response reported by the user
+came from the incorrectly encoded `%26` separator in the URL I supplied; with
+a literal `&`, the endpoint returns HTTP 200 and all 3 rows. No feature API
+defect is present in this request. T029 still needs review of the rendered page
+and no-active-release blocked state. Runtime checks are recorded in
+[M2 inference evidence](evidence/tasks/csv-mlops-m2-inference.md).
+
+UI follow-up: the screenshot still showed the prior incomplete zero-feature
+run although current API and Vite proxy return the newest run as complete with 3
+features. `PredictionPanel` retained preparation state across dataset changes.
+Added a dataset-change reset for old run/prediction/readiness and coverage state.
+Intended RED reproduced the stale display; focused UI tests passed 7, complete
+web suite passed 309 across 21 files, and web typecheck passed. T029 still needs
+browser confirmation after refresh and upload.
+
+## Feature 008 T029 browser preparation discrepancy — 2026-12-09
+
+The user completed the model-free upload and coverage step in the browser. `clean.csv`
+quality succeeded (3 accepted, 0 rejected, 0 duplicates); preparation over
+`2024-01-01T00:00:00Z` through `2024-01-03T00:00:00Z` returned incomplete with
+0 features, 0 warm-up and 0 scoreable rows. The current tracked fixture and
+preparation code independently produce 3 features, 1 warm-up and 2 scoreable
+rows for that same declaration. This is a live API/worker or persisted-run
+discrepancy; T029 remains open. Full observation and actual command are in
+[M2 inference evidence](evidence/tasks/csv-mlops-m2-inference.md). No model or
+labels were used.
+
+**One concrete next step:** refresh `/data`, upload `clean.csv` again, and
+confirm the panel shows 3 features, 1 warm-up, and 2 scoreable rows; the
+no-active-release state should block scoring without requesting predictions.
+Capture the run JSON if the UI still differs. Keep T029 open until this browser
+review is complete.
+
 ## Feature 008 release readiness discovery — 2026-12-09
 
 Implemented the missing read-only `GET /api/csv-pipeline/v1/releases` route and wired release readiness into `PredictionPanel`. The route returns safe path-free registry metadata, exposes readiness only when the active release matches the original independent pins, its content-addressed blobs pass streaming SHA-256 checks, and runtime metadata matches. It does not load/deserialise the native model; the worker still performs full authentication before scoring. Unavailable releases keep score requests disabled with a precise reason. T027 is complete; its task now includes the release-discovery route.

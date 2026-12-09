@@ -37,6 +37,114 @@ was measured against the actual model.** T021/B1 and T028 remain open.
 
 ## T029 regressions and UI status
 
+### User browser follow-up — preparation result (2026-12-09)
+
+The user exercised the Data page with `clean.csv`. Quality processing succeeded
+with 3 accepted, 0 rejected and 0 duplicates. With the declared UTC coverage
+`2024-01-01T00:00:00Z` through `2024-01-03T00:00:00Z` and continuous coverage
+confirmed, the browser displayed a successful-but-incomplete preparation with
+0 features, 0 warm-up rows and 0 scoreable rows. This does not satisfy the
+expected preparation journey; T029 remains open and no scoring result is
+claimed.
+
+Independent local check of the tracked synthetic fixture and current preparation
+implementation, using the same coverage declaration, returned 3 accepted, 3
+features, 1 warm-up row, 2 scoreable rows and `scoring_eligible=true`. Command:
+
+```powershell
+$env:PYTHONPATH='backend/src'
+.\.venv\Scripts\python.exe -c "from pathlib import Path; from fraudlens.csv_pipeline.ingestion import parse_csv; from fraudlens.csv_pipeline.quality import assess_records; from fraudlens.csv_pipeline.preparation import prepare; p=parse_csv(Path('data/fixtures/csv_pipeline/clean.csv').read_bytes()); q=assess_records(p.records,p.source_sha256); r=prepare(q,coverage_start_utc='2024-01-01T00:00:00Z',coverage_end_utc='2024-01-03T00:00:00Z',continuous=True,synthetic=True); print({'source':q.counts.source_count,'accepted':q.counts.accepted_count,'features':len(r.features),'warmup':sum(x.warmup for x in r.features),'scoreable':sum(x.is_scoreable for x in r.features),'eligible':r.scoring_eligible})"
+# {'source': 3, 'accepted': 3, 'features': 3, 'warmup': 1, 'scoreable': 2, 'eligible': True}
+```
+
+The discrepancy points to the live API/worker process or its persisted run, not
+to the fixture timestamps or model readiness. Restart API, worker and Vite from
+the same checkout without deleting the CSV pipeline database/blob directory,
+then repeat the journey with a newly uploaded fixture. The worker must be
+running as a separate process. If the result still differs, capture the
+preparation run ID and the JSON responses from `GET /runs/{run_id}` and
+`GET /runs/{run_id}/features?offset=0&limit=100` before further changes.
+
+### Runtime check after restart attempt
+
+The user reported that Vite could not start because port 5173 was occupied and
+that the worker command could not import `fraudlens`. Direct checks then showed
+HTTP 200 at `/api/health` on ports 5173 and 8000 and HTTP 200 for
+`/api/csv-pipeline/v1/operations` (`queue_size=0`), but the live API returned
+404 for `/api/csv-pipeline/v1/releases`, although that route is present in this
+checkout. Thus the existing API process is serving stale code. Port 5173 is
+already serving the frontend; do not launch a second Vite instance. The worker
+startup also needs `PYTHONPATH` to include `backend/src`. Browser retest remains
+pending until the existing API and worker are restarted from this checkout.
+
+The stale API was identified as Python PID 7004 listening on 127.0.0.1:8000
+from this checkout's `.cache/python` runtime and was stopped. The first restart
+attempt hit the restricted global uv cache lock; setting
+`UV_CACHE_DIR=.cache/uv` allowed startup. Current API process PID 13508 is
+running with `CSV_PIPELINE_ENABLED=true`; `/api/health` returned `ok` and
+`/api/csv-pipeline/v1/releases` returned HTTP 200 with `no_active_release`.
+The existing frontend server remained on port 5173 and its
+`/src/csv-pipeline/PredictionPanel.tsx` module returned HTTP 200. A CSV worker
+is now running in the current checkout with `PYTHONPATH=backend/src` (tool
+session 32899). Browser re-upload and feature inspection have not yet been
+repeated, so the preparation discrepancy and T029 remain open.
+
+### Current API/database trace (2026-12-09 12:58 UTC)
+
+After restart, the newest database preparation is
+`cb70442c-ecee-4ed0-8e17-90468da6bed1` for dataset
+`9b3f1c9e-31f1-4a43-8dd3-f57e295a087c`. SQLite reports job `succeeded`, run
+`complete`, `accepted_count=3`, `feature_count=3`, `warmup_count=1`,
+`scoreable_count=2`, and three persisted feature records (`clean-001` through
+`clean-003`). The run uses the exact Jan 1–Jan 3 UTC coverage.
+
+Read-only HTTP checks returned the same result through both origins:
+
+```text
+GET http://127.0.0.1:8000/api/csv-pipeline/v1/runs/cb70442c-ecee-4ed0-8e17-90468da6bed1
+  status=complete, feature_count=3, warmup_count=1, scoreable_count=2
+GET http://127.0.0.1:8000/api/csv-pipeline/v1/runs/cb70442c-ecee-4ed0-8e17-90468da6bed1/features?offset=0&limit=100
+  total=3, events=clean-001,clean-002,clean-003
+```
+
+The identical requests through `http://127.0.0.1:5173` (Vite proxy) returned
+the same counts and rows. Current backend and proxy therefore agree; the
+browser's displayed 0-feature incomplete run is not the newest run returned by
+the active API. It may be a stale page/run or the browser may be using a
+different run ID. Compare the page's `GET /runs/{run_id}` response in DevTools
+Network with the run ID above. T029 remains open until the user-visible page
+shows the same completed run and a human review is recorded.
+
+Correction: the feature endpoint URL previously supplied in chat mistakenly
+encoded the query separator as `%26`, producing `offset=0&limit=100` as one
+invalid `offset` value and a 422 `invalid_request`. Reproduction confirmed
+that malformed URL returns the same error the user pasted. The correct URL uses
+a literal `&` between parameters and returned HTTP 200 with `total=3` and rows
+`clean-001`, `clean-002`, `clean-003`. This was an instruction/link error, not
+a feature API defect. The correct URL is:
+
+```text
+http://127.0.0.1:5173/api/csv-pipeline/v1/runs/cb70442c-ecee-4ed0-8e17-90468da6bed1/features?offset=0&limit=100
+```
+
+### UI stale-preparation state fix
+
+The screenshot still showed the old incomplete run while the API returned a
+complete run. `PredictionPanel` had no reset when `datasetId` changed after a
+new CSV upload, so its local run ID, counts, feature rows and coverage inputs
+could remain associated with the previous dataset. Added a dataset-change
+reset for preparation, prediction, readiness, coverage and error state.
+
+Intended RED was observed in the focused prediction UI test: after rerendering
+the panel for a different dataset, the previous `Coverage declaration` and
+`0 features` state remained visible. After the implementation, the focused
+prediction suite passed **7 tests**; the complete web suite passed **309 tests
+across 21 files**; `npm.cmd --prefix web run typecheck` passed. This does not
+replace the pending real-browser confirmation. The user must refresh `/data`,
+upload the fixture, and confirm the visible panel displays 3 features, 1
+warm-up, 2 scoreable, and the no-active-release block. T029 remains open until
+that review is recorded.
+
 Executed the CSV pipeline suite excluding the deliberately required actual-model
 lane together with the existing IBM model scorer, temporal features, scoring
 boundary, and risk API regression modules:

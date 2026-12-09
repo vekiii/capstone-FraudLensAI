@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPreparation, getCsvJob, getFeaturePage, getPreparation, getPredictions, getReleaseReadiness, requestPredictions, CsvPipelineApiError } from './api';
 import type { FeatureRecordPage, PredictionPage, PreparationRun, ReleaseReadiness } from './contracts';
 
@@ -19,8 +19,28 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   const [releaseCheckComplete, setReleaseCheckComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const previousDatasetId = useRef(datasetId);
 
-  useEffect(() => { setRunId(initialRunId); setPredictionRunId(initialPredictionId); }, [initialRunId, initialPredictionId]);
+  useEffect(() => {
+    if (previousDatasetId.current !== datasetId) {
+      previousDatasetId.current = datasetId;
+      setCoverageStart('');
+      setCoverageEnd('');
+      setContinuous(true);
+      setRunId(null);
+      setPredictionRunId(null);
+      setRun(null);
+      setFeatures(null);
+      setPredictions(null);
+      setReleaseReadiness(null);
+      setReleaseCheckComplete(false);
+      setError(null);
+      setBusy(false);
+      return;
+    }
+    setRunId(initialRunId);
+    setPredictionRunId(initialPredictionId);
+  }, [datasetId, initialRunId, initialPredictionId]);
   useEffect(() => {
     if (!runId) return;
     let live = true;
