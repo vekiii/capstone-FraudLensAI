@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
 from collections import Counter
@@ -862,8 +863,11 @@ class CsvPipelineRepository:
                  model['manifest_sha256'], model['model_blob_digest'],
                  model['manifest_blob_digest'], None, artifact_metadata, now),
             )
-            connection.execute('INSERT INTO model_releases VALUES (?, ?, ?, ?)',
-                               (release_id, model['model_id'], 'verified', now))
+            connection.execute(
+                'INSERT INTO model_releases '
+                '(release_id,model_id,status,created_at_utc) VALUES (?,?,?,?)',
+                (release_id, model['model_id'], 'verified', now),
+            )
             connection.commit()
 
     def register_calibrator_version(
@@ -946,7 +950,8 @@ class CsvPipelineRepository:
     def get_release(self, release_id: str) -> dict[str, object] | None:
         with self.connection() as connection:
             row = connection.execute(
-                'SELECT r.release_id,r.status,r.created_at_utc,m.* FROM model_releases r '
+                'SELECT r.release_id,r.status,r.created_at_utc,r.calibration_artifact_id,m.* '
+                'FROM model_releases r '
                 'JOIN registered_models m ON m.model_id=r.model_id WHERE r.release_id=?', (release_id,),
             ).fetchone()
         return None if row is None else dict(row)
@@ -958,7 +963,7 @@ class CsvPipelineRepository:
                 'SELECT r.release_id,r.status,r.created_at_utc,m.model_id,m.model_sha256,'
                 'm.manifest_sha256,m.model_blob_digest,m.manifest_blob_digest,m.artifact_key,'
                 'm.source_sha256,m.protocol_sha256,m.feature_version,m.feature_order_json,'
-                'm.threshold,m.runtime_json FROM model_releases r '
+                'm.threshold,m.runtime_json,r.calibration_artifact_id FROM model_releases r '
                 'JOIN registered_models m ON m.model_id=r.model_id '
                 'ORDER BY r.created_at_utc DESC,r.release_id'
             ).fetchall()
@@ -1178,6 +1183,162 @@ class CsvPipelineRepository:
             'state': 'started',
         }
 
+    def get_calibration_protocol(self, protocol_id: str) -> dict[str, object] | None:
+        self._require_initialized()
+        with self.connection() as connection:
+            row = connection.execute(
+                'SELECT protocol_id,protocol_digest,protocol_json,fit_prediction_sha256,'
+                'eval_prediction_sha256,fit_target_ids_sha256,eval_target_ids_sha256,'
+                'base_exclusion_sha256,state,created_at_utc '
+                'FROM calibration_protocols WHERE protocol_id=?', (protocol_id,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def complete_calibration_evaluation(
+        self, *, attempt_id: str, evaluation_id: str, report: dict[str, object],
+    ) -> dict[str, object]:
+        """Commit one sanitized aggregate report for a consumed authorization."""
+        self._require_initialized()
+        encoded = _safe_evaluation_json(report)
+        report_digest = hashlib.sha256(encoded.encode('utf-8')).hexdigest()
+        candidate = report.get('candidate')
+        eligible = candidate.get('eligible') if isinstance(candidate, dict) else None
+        if type(eligible) is not bool:
+            raise ValueError('evaluation report must include a closed candidate eligibility result')
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            attempt = connection.execute(
+                'SELECT protocol_id,authorization_ref,state FROM calibration_evaluation_attempts '
+                'WHERE attempt_id=?', (attempt_id,),
+            ).fetchone()
+            if attempt is None or attempt['state'] != 'started':
+                connection.rollback()
+                raise RepositoryError('evaluation attempt is unavailable or already completed')
+            try:
+                connection.execute(
+                    'INSERT INTO calibration_evaluation_reports '
+                    '(evaluation_id,protocol_id,authorization_ref,report_sha256,report_json,'
+                    'candidate_eligible,status,created_at_utc) '
+                    "VALUES (?,?,?,?,?,?,'completed',?)",
+                    (evaluation_id, attempt['protocol_id'], attempt['authorization_ref'],
+                     report_digest, encoded, int(eligible), now),
+                )
+                connection.execute(
+                    "UPDATE calibration_evaluation_attempts SET state='completed',finished_at_utc=? "
+                    "WHERE attempt_id=? AND state='started'", (now, attempt_id),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise RepositoryError('evaluation report is immutable or conflicts') from exc
+        return {'evaluation_id': evaluation_id, 'report_sha256': report_digest,
+                'candidate_eligible': eligible, 'status': 'completed'}
+
+    def get_calibration_evaluation_report(self, evaluation_id: str) -> dict[str, object] | None:
+        self._require_initialized()
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT evaluation_id,protocol_id,authorization_ref,report_sha256,report_json,"
+                "candidate_eligible,status,created_at_utc FROM calibration_evaluation_reports "
+                "WHERE evaluation_id=? AND status='completed'", (evaluation_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result['report'] = json.loads(result.pop('report_json'))
+        result['candidate_eligible'] = bool(result['candidate_eligible'])
+        return result
+
+    def register_calibration_candidate(
+        self, *, artifact_id: str, protocol_id: str, fit_report_sha256: str,
+    ) -> None:
+        """Link a content-verified calibrator to the immutable fit protocol."""
+        if _DIGEST_RE.fullmatch(fit_report_sha256) is None:
+            raise ValueError('fit receipt must be lowercase SHA-256')
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            try:
+                connection.execute(
+                    'INSERT INTO calibration_candidates VALUES (?,?,?,?)',
+                    (artifact_id, protocol_id, fit_report_sha256, now),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError as exc:
+                connection.rollback()
+                raise RepositoryError('calibration candidate identity conflicts') from exc
+
+    def activate_calibrated_release(
+        self, *, artifact_id: str, release_id: str, evaluation_id: str,
+        expected_revision: int,
+    ) -> int:
+        """Create and activate a new calibrator release only after explicit acceptance."""
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', release_id, re.ASCII):
+            raise ValueError('release identity is invalid')
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            candidate = connection.execute(
+                'SELECT c.protocol_id,a.parent_artifact_id FROM calibration_candidates c '
+                'JOIN artifact_versions a ON a.artifact_id=c.artifact_id '
+                'JOIN calibration_evaluation_reports e ON e.protocol_id=c.protocol_id '
+                'WHERE c.artifact_id=? AND e.evaluation_id=? AND e.status=\'completed\' '
+                'AND e.candidate_eligible=1', (artifact_id, evaluation_id),
+            ).fetchone()
+            if candidate is None or candidate['parent_artifact_id'] is None:
+                connection.rollback()
+                raise RepositoryError('calibrator has no accepted independent evaluation')
+            parent_id = candidate['parent_artifact_id']
+            if connection.execute(
+                "SELECT 1 FROM registered_models WHERE model_id=? AND artifact_kind='base_detector'",
+                (parent_id,),
+            ).fetchone() is None:
+                connection.rollback()
+                raise RepositoryError('calibrator parent detector is unavailable')
+            if connection.execute('SELECT 1 FROM model_releases WHERE release_id=?',
+                                  (release_id,)).fetchone() is not None:
+                connection.rollback()
+                raise RepositoryError('release identity is immutable and already exists')
+            current = connection.execute(
+                'SELECT revision,release_id FROM active_csv_release WHERE singleton=1'
+            ).fetchone()
+            revision = 0 if current is None else current['revision']
+            if type(expected_revision) is not int or expected_revision != revision:
+                connection.rollback()
+                raise RepositoryError('active release revision conflict')
+            connection.execute(
+                'INSERT INTO model_releases '
+                '(release_id,model_id,status,created_at_utc,calibration_artifact_id) '
+                "VALUES (?,?, 'verified',?,?)", (release_id, parent_id, now, artifact_id),
+            )
+            new_revision = revision + 1
+            prior = None if current is None else current['release_id']
+            connection.execute(
+                'INSERT INTO activation_history '
+                '(revision,prior_release_id,active_release_id,operation,created_at_utc) '
+                "VALUES (?,?,?,'activate',?)", (new_revision, prior, release_id, now),
+            )
+            connection.execute(
+                'INSERT INTO active_csv_release VALUES (1,?,?,?) '
+                'ON CONFLICT(singleton) DO UPDATE SET release_id=excluded.release_id,'
+                'revision=excluded.revision,updated_at_utc=excluded.updated_at_utc',
+                (release_id, new_revision, now),
+            )
+            connection.commit()
+        return new_revision
+
+    def get_calibrator_artifact(self, artifact_id: str) -> dict[str, object] | None:
+        self._require_initialized()
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT a.*,m.model_sha256 AS parent_model_sha256,"
+                "m.manifest_sha256 AS parent_manifest_sha256 "
+                "FROM artifact_versions a JOIN registered_models m "
+                "ON m.model_id=a.parent_artifact_id "
+                "WHERE a.artifact_id=? AND a.artifact_kind='calibrator'", (artifact_id,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
     def get_prediction_semantic_snapshot(
         self, prediction_run_id: UUID | str
     ) -> dict[str, object] | None:
@@ -1242,7 +1403,8 @@ class CsvPipelineRepository:
                 'SELECT a.revision,a.updated_at_utc,r.release_id,r.status,r.created_at_utc,'
                 'm.model_id,m.model_sha256,m.manifest_sha256,m.model_blob_digest,'
                 'm.manifest_blob_digest,m.artifact_key,m.source_sha256,m.protocol_sha256,'
-                'm.feature_version,m.feature_order_json,m.threshold,m.runtime_json '
+                'm.feature_version,m.feature_order_json,m.threshold,m.runtime_json,'
+                'r.calibration_artifact_id '
                 'FROM active_csv_release a JOIN model_releases r ON r.release_id=a.release_id '
                 'JOIN registered_models m ON m.model_id=r.model_id WHERE a.singleton=1'
             ).fetchone()
@@ -1274,8 +1436,10 @@ class CsvPipelineRepository:
             if connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= MAX_QUEUED_JOBS:
                 connection.rollback()
                 raise QueueCapacityError('CSV pipeline queue is full')
+            calibration_artifact_id = release['calibration_artifact_id']
             fingerprint = hashlib.sha256(
-                f"{normalized}|{prep['feature_digest']}|{release_id}|{model['model_sha256']}".encode()
+                f"{normalized}|{prep['feature_digest']}|{release_id}|{model['model_sha256']}|"
+                f"{calibration_artifact_id or ''}".encode()
             ).hexdigest()
             old = connection.execute('SELECT * FROM prediction_runs WHERE preparation_id=? AND idempotency_key=?',
                                      (normalized, idempotency_key)).fetchone()
@@ -1295,10 +1459,11 @@ class CsvPipelineRepository:
                  0, 0, prep['dataset_id'], now, now))
             connection.execute('INSERT INTO prediction_runs '
                 '(id,job_id,preparation_id,release_id,model_id,model_sha256,manifest_sha256,feature_digest,'
-                'request_fingerprint,idempotency_key,status,created_at_utc,updated_at_utc) '
-                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                'request_fingerprint,idempotency_key,status,created_at_utc,updated_at_utc,calibration_artifact_id) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (str(prediction_id), str(job_id), normalized, release_id, model['model_id'], model['model_sha256'],
-                 model['manifest_sha256'], prep['feature_digest'], fingerprint, idempotency_key, 'queued', now, now))
+                 model['manifest_sha256'], prep['feature_digest'], fingerprint, idempotency_key,
+                 'queued', now, now, calibration_artifact_id))
             connection.commit()
         return {'job_id': str(job_id), 'run_id': normalized,
                 'prediction_run_id': str(prediction_id), 'status': 'queued'}
@@ -1351,6 +1516,7 @@ class CsvPipelineRepository:
         payload = json.dumps([{'event_id': item.event_id, 'record_number': item.record_number,
             'occurred_at_utc': _utc_text(item.occurred_at_utc), 'raw_score': item.raw_score,
             'calibrated_score': item.calibrated_score, 'calibration_status': item.calibration_status.value,
+            'calibration_id': item.calibration_id,
             'raw_threshold': item.raw_threshold, 'review_status': item.review_status,
             'transaction_id': item.transaction_id, 'dataset_sha256': item.dataset_sha256,
             'model_id': item.model_id, 'model_sha256': item.model_sha256,
@@ -1376,6 +1542,8 @@ class CsvPipelineRepository:
                 or item.model_sha256 != run['model_sha256'] or item.manifest_sha256 != run['manifest_sha256']
                 or item.release_id != run['release_id'] for item in predictions):
                 raise RepositoryError('prediction rows do not match the frozen feature/model snapshot')
+            if any(item.calibration_id != run['calibration_artifact_id'] for item in predictions):
+                raise RepositoryError('prediction calibrator differs from the frozen release snapshot')
             from fraudlens.csv_pipeline.lineage import semantic_digest
 
             registered = connection.execute(
@@ -1391,6 +1559,7 @@ class CsvPipelineRepository:
                 'model_digest': run['model_sha256'],
                 'manifest_digest': run['manifest_sha256'],
                 'release_id': run['release_id'],
+                'calibration_artifact_id': run['calibration_artifact_id'],
                 'code_digest': registered['code_digest'],
                 'environment_digest': registered['environment_digest'],
                 'records': [
@@ -1404,6 +1573,7 @@ class CsvPipelineRepository:
                             else format(float(item.calibrated_score), '.17g')
                         ),
                         'calibration_status': item.calibration_status.value,
+                        'calibration_id': item.calibration_id,
                         'raw_threshold': format(float(item.raw_threshold), '.17g'),
                         'review_status': item.review_status,
                     }
@@ -1418,11 +1588,12 @@ class CsvPipelineRepository:
             for item in predictions:
                 connection.execute('INSERT INTO predictions '
                     '(prediction_id,prediction_run_id,event_id,record_number,occurred_at_utc,transaction_id,'
-                    'raw_score,calibrated_score,calibration_status,raw_threshold,review_status) '
-                    'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                    'raw_score,calibrated_score,calibration_status,raw_threshold,review_status,calibration_id) '
+                    'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                     (str(uuid4()), prediction_run_id, item.event_id, item.record_number,
                      _utc_text(item.occurred_at_utc), item.transaction_id, item.raw_score,
-                     item.calibrated_score, item.calibration_status.value, item.raw_threshold, item.review_status))
+                     item.calibrated_score, item.calibration_status.value, item.raw_threshold, item.review_status,
+                     item.calibration_id))
             connection.execute("UPDATE prediction_runs SET status='succeeded',prediction_count=?,"
                 "predictions_blob_digest=?,semantic_digest=?,semantic_json=?,updated_at_utc=? WHERE id=?",
                 (len(predictions), blob_digest, semantic_hash, semantic_json, timestamp, prediction_run_id))
@@ -1505,6 +1676,46 @@ class CsvPipelineRepository:
     def _require_initialized(self) -> None:
         if not self._initialized:
             raise RuntimeError('CSV pipeline repository has not been initialized')
+
+
+def _safe_evaluation_json(report: dict[str, object]) -> str:
+    """Serialize only the fixed aggregate report shape; never persist row data."""
+    allowed = {
+        'report_type', 'protocol_id', 'authorization_ref', 'support', 'metrics',
+        'eligible_count', 'positive_count', 'negative_count', 'prevalence',
+        'raw_threshold', 'classification_policy', 'raw', 'calibrated',
+        'brier', 'log_loss', 'average_precision', 'average_precision_undefined_reason',
+        'roc_auc', 'roc_auc_undefined_reason', 'precision', 'precision_undefined_reason',
+        'recall', 'recall_undefined_reason', 'f1', 'f1_undefined_reason',
+        'confusion', 'true_positive', 'false_positive', 'true_negative', 'false_negative',
+        'decision_threshold', 'decision_source', 'reliability_bins', 'bin_index',
+        'lower_inclusive', 'upper_exclusive', 'count', 'mean_predicted',
+        'observed_positive_rate', 'base_hashes_before', 'base_hashes_after',
+        'candidate', 'eligible', 'reasons', 'automatic_promotion',
+        'activation_required', 'labels_included', 'membership_ids_included',
+        'calibrator_fit', 'integrity_verified', 'isolation_verified', 'converged', 'a',
+        'raw_brier', 'calibrated_brier', 'raw_log_loss', 'calibrated_log_loss',
+    }
+    if not isinstance(report, dict):
+        raise ValueError('evaluation report must be an aggregate object')
+    def validate(value: object) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key not in allowed:
+                    raise ValueError('evaluation report contains an unapproved field')
+                validate(item)
+        elif isinstance(value, list):
+            for item in value:
+                validate(item)
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError('evaluation report contains a nonfinite value')
+        elif isinstance(value, (str, int, float, bool)) or value is None:
+            if isinstance(value, str) and len(value) > 256:
+                raise ValueError('evaluation report string field is too long')
+        else:
+            raise ValueError('evaluation report contains an unsupported value')
+    validate(report)
+    return json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
 
 def _utc_datetime(value: datetime | None) -> datetime:

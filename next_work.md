@@ -1,21 +1,23 @@
-## Feature 008 US4 T039?T042 progress ? 2026-12-09
+## Feature 008 US4 T039–T042 progress — 2026-12-09
 
-T039 and T040 are complete. T041 is implemented: fixed sigmoid/logit mapping,
-finite canonical coefficient manifest and digest, restricted fit-only estimator,
-aggregate metrics/reliability/acceptance, and authorized delayed-performance
-aggregate boundary. Its calibration/protocol tests passed 38; inference/registry/
-worker regressions passed 50; Ruff passed. All test data were invented. No actual
-labels, model artifacts, fitting, or evaluation were used.
+T039–T041 are complete. T042 is partially implemented and remains open: additive
+calibration snapshots, release-pinned verified coefficient loading, raw-threshold
+preservation, safe aggregate API projection, protocol freeze and explicit
+calibration activation/rollback commands are wired. Focused tests passed 97 and the CSV
+pipeline suite excluding the required actual-model lane passed 255; Ruff and
+`git diff --check` passed. The actual-model lane remains explicitly blocked by
+the absent original pinned artifact and manifest.
 
-T042 is next: operator CLI workflows, calibration-aware immutable release and
-inference integration, and safe authorized aggregate API, with tests before the
-behavior change. B2/T037 remains unresolved; real calibration, evaluation, and
-activation must stay unavailable until approved data, frozen model prediction
-receipts, and written authorization exist. See
-[M4 calibration evidence](evidence/tasks/csv-mlops-m4-calibration.md).
+Calibrate/evaluate CLI commands deliberately fail closed without reading supplied
+data files. No approved B2 fit/evaluation datasets or frozen execution
+authorization are available. No actual labels, artifacts, calibration,
+evaluation, or activation were accessed or performed. Details and precise
+remaining T042 work are in [M4 calibration evidence](evidence/tasks/csv-mlops-m4-calibration.md).
 
-**One concrete next step:** write intended-RED T042 CLI/API/activation tests, then
-implement operator-only orchestration while preserving the raw-only release path.
+**One concrete next step:** obtain B2-approved independent fit/evaluation dataset
+receipts, frozen base-model prediction receipts, and written authorization; then
+finish and test the operator calibration/evaluation execution path before closing
+T042 or starting UI work that could display calibration results.
 
 Calibration readiness T037 remains open: B2 has no approved independent fit/eval
 pair, provenance/exclusion manifests, or evaluation authorization. The method

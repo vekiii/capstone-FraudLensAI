@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Mapping, Protocol
 
+from fraudlens.csv_pipeline.calibration import SigmoidCoefficients
 from fraudlens.csv_pipeline.preparation import PreparedBatch
 from fraudlens.scoring.model_scorer import THRESHOLD
 from fraudlens.scoring.vector_predictor import VectorPredictionError, VerifiedVectorPredictor
@@ -45,6 +46,7 @@ class Prediction:
     manifest_sha256: str
     release_id: str
     occurred_at_utc: datetime
+    calibration_id: str | None = None
 
     def __post_init__(self) -> None:
         if (not isinstance(self.event_id, str) or _EVENT_ID.fullmatch(self.event_id) is None
@@ -57,13 +59,15 @@ class Prediction:
         if self.raw_threshold != THRESHOLD:
             raise ValueError("raw threshold differs from the frozen model policy")
         if self.calibration_status is CalibrationStatus.UNAVAILABLE:
-            if self.calibrated_score is not None:
+            if self.calibrated_score is not None or self.calibration_id is not None:
                 raise ValueError("unavailable calibration requires a null score")
         elif self.calibration_status is CalibrationStatus.ACTIVE:
             if (type(self.calibrated_score) not in (int, float)
                     or not math.isfinite(self.calibrated_score)
                     or not 0 <= self.calibrated_score <= 1):
                 raise ValueError("active calibration requires a finite score in [0,1]")
+            if not isinstance(self.calibration_id, str) or _RELEASE_ID.fullmatch(self.calibration_id) is None:
+                raise ValueError("active calibration requires an artifact identity")
         else:
             raise ValueError("calibration status is invalid")
         expected_status = "review_recommended" if self.raw_score >= THRESHOLD else "below_threshold"
@@ -98,6 +102,8 @@ def score_prepared_batch(
     model_sha256: str,
     manifest_sha256: str,
     release_id: str,
+    calibrator: SigmoidCoefficients | None = None,
+    calibration_id: str | None = None,
 ) -> tuple[Prediction, ...]:
     """Score only eligible rows; warm-up rows and ineligible batches yield none."""
     if not isinstance(batch, PreparedBatch):
@@ -118,13 +124,15 @@ def score_prepared_batch(
                     or not 0 <= raw_score <= 1):
                 raise InferenceBlocked("model returned an invalid score")
             raw_score = float(raw_score)
+            calibrated_score = None if calibrator is None else calibrator.apply((raw_score,))[0]
             transaction_id = f"csv:{dataset_sha256}:event:{feature.event_id}"
             predictions.append(Prediction(
                 event_id=feature.event_id,
                 record_number=feature.record_number,
                 raw_score=raw_score,
-                calibrated_score=None,
-                calibration_status=CalibrationStatus.UNAVAILABLE,
+                calibrated_score=calibrated_score,
+                calibration_status=(CalibrationStatus.UNAVAILABLE if calibrator is None
+                                    else CalibrationStatus.ACTIVE),
                 raw_threshold=THRESHOLD,
                 review_status=("review_recommended" if raw_score >= THRESHOLD else "below_threshold"),
                 transaction_id=transaction_id,
@@ -134,6 +142,7 @@ def score_prepared_batch(
                 manifest_sha256=manifest_sha256,
                 release_id=release_id,
                 occurred_at_utc=feature.occurred_at_utc.astimezone(timezone.utc),
+                calibration_id=calibration_id,
             ))
     except VectorPredictionError as exc:
         raise InferenceBlocked("verified model scoring failed") from exc

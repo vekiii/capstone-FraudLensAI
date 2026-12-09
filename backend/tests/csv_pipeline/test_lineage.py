@@ -126,10 +126,10 @@ def _persist_mock_prediction(repository, prediction_run_id: UUID, release_id: st
              f"mock-{prediction_run_id}", "running", timestamp, timestamp),
         )
         connection.execute(
-            "INSERT INTO predictions VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO predictions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             ("00000000-0000-4000-8000-000000000025", str(prediction_run_id), "evt-1", 1,
              "2024-01-02T00:00:00Z", "mock:evt-1", 0.25, None, "unavailable",
-             0.2489517623052024, "review_recommended"),
+             0.2489517623052024, "review_recommended", None),
         )
         connection.execute(
             "UPDATE prediction_runs SET status='succeeded',prediction_count=1,"

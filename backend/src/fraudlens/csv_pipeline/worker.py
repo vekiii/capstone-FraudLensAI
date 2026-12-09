@@ -144,7 +144,7 @@ def _predict_preparation(repository: CsvPipelineRepository, blobs: BlobStore,
 
     from fraudlens.csv_pipeline.inference import score_prepared_batch
     from fraudlens.csv_pipeline.preparation import PreparedBatch, PreparedFeature
-    from fraudlens.csv_pipeline.registry import load_release_predictor
+    from fraudlens.csv_pipeline.registry import load_release_calibrator, load_release_predictor
 
     request = repository.get_prediction_request(lease.job_id)
     if request is None:
@@ -155,6 +155,7 @@ def _predict_preparation(repository: CsvPipelineRepository, blobs: BlobStore,
         if release is None:
             raise ValueError('release unavailable')
         active = predictor or load_release_predictor(blobs, release)
+        calibrator, calibration_id = load_release_calibrator(blobs, repository, release)
         prep = repository.get_preparation_request(request['preparation_id'])
         if prep is None:
             raise ValueError('preparation unavailable')
@@ -179,8 +180,9 @@ def _predict_preparation(repository: CsvPipelineRepository, blobs: BlobStore,
                 str(prep['first_scoreable_at_utc']).replace('Z', '+00:00')),
             (), tuple(features), str(prep['feature_digest']))
         predictions = score_prepared_batch(batch, active, dataset_sha256=str(request['source_digest']),
-            model_id=str(request['model_id']), model_sha256=str(request['model_sha256']),
-            manifest_sha256=str(request['manifest_sha256']), release_id=str(request['release_id']))
+              model_id=str(request['model_id']), model_sha256=str(request['model_sha256']),
+              manifest_sha256=str(request['manifest_sha256']), release_id=str(request['release_id']),
+              calibrator=calibrator, calibration_id=calibration_id)
         repository.publish_predictions(lease, predictions)
         return True
     except Exception:

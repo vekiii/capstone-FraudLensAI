@@ -325,3 +325,48 @@ def load_release_predictor(blobs: BlobStore, release: dict[str, object]):
         expected_model_sha256=MODEL_SHA256,
         expected_threshold=THRESHOLD,
     )
+
+
+def load_release_calibrator(blobs: BlobStore, repository: CsvPipelineRepository,
+                            release: dict[str, object]):
+    """Verify a release-pinned additive calibrator before parsing coefficients."""
+    artifact_id = release.get('calibration_artifact_id')
+    if artifact_id is None:
+        return None, None
+    from fraudlens.csv_pipeline.calibration import (
+        CalibrationError,
+        SigmoidCoefficients,
+        parse_coefficients,
+    )
+    try:
+        artifact = repository.get_calibrator_artifact(str(artifact_id))
+        if artifact is None or artifact['parent_artifact_id'] != release['model_id']:
+            raise RegistryError('calibrator parent lineage is invalid')
+        coefficient_bytes = blobs.read(str(artifact['blob_digest']))
+        manifest_bytes = blobs.read(str(artifact['manifest_blob_digest']))
+        if hashlib.sha256(coefficient_bytes).hexdigest() != artifact['artifact_sha256']:
+            raise RegistryError('calibrator artifact digest mismatch')
+        if hashlib.sha256(manifest_bytes).hexdigest() != artifact['manifest_sha256']:
+            raise RegistryError('calibrator manifest digest mismatch')
+        manifest = json.loads(manifest_bytes.decode('ascii'))
+        required = {
+            'schema_version', 'algorithm', 'epsilon', 'a', 'b', 'parent_model_sha256',
+            'parent_manifest_sha256', 'protocol_sha256', 'environment_sha256',
+            'feature_version', 'serialization',
+        }
+        if (not isinstance(manifest, dict) or set(manifest) != required
+                or manifest['schema_version'] != 'csv-sigmoid-calibrator-v1'
+                or manifest['parent_model_sha256'] != release['model_sha256']
+                or manifest['parent_manifest_sha256'] != release['manifest_sha256']
+                or manifest['feature_version'] != release['feature_version']):
+            raise RegistryError('calibrator manifest does not match its release parent')
+        a, b = parse_coefficients(coefficient_bytes.decode('ascii'))
+        if manifest['a'] != a or manifest['b'] != b:
+            raise RegistryError('calibrator coefficients do not match the manifest')
+        metadata = json.loads(str(artifact['metadata_json']))
+        count = metadata.get('fit_count')
+        if type(count) is not int or count < 1000:
+            raise RegistryError('calibrator fit support receipt is invalid')
+        return SigmoidCoefficients(a, b, True, count), str(artifact_id)
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, CalibrationError) as exc:
+        raise RegistryError('calibrator artifact integrity verification failed') from exc

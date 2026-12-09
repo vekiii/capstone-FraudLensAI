@@ -114,3 +114,59 @@ The first Ruff run also identified re-export import style; this was corrected an
 the final lint passed. All values remain invented fixtures. T039 and T041 are
 complete; T042 is next. T037/B2 remains open, so actual data fit/evaluation and
 calibrator activation remain blocked and unrun.
+
+## T042 partial implementation and verification
+
+T042 implementation is intentionally **not marked complete**. Added scoped
+`V005__calibration_releases.sql` to snapshot an optional calibrator on immutable
+releases and prediction runs and to retain a calibrator identity with each
+prediction. The repository now gates calibrated release creation on a completed
+eligible evaluation, frozen protocol candidate, parent base detector and active
+revision compare-and-swap. Existing release activation supports rollback as a new
+activation-history revision. Prediction requests fingerprint and snapshot the
+calibrator selection. The worker verifies content-addressed calibrator and
+manifest bytes plus parent model/manifest/feature identity before parsing finite
+coefficients; raw review decisions still use the fixed raw threshold. The API
+returns calibration identity with predictions and exposes only completed
+aggregate evaluation reports, with authorization references and model hash
+receipts omitted from the public projection. CLI provides freeze, calibrate,
+evaluate, and activate-calibration commands; freeze/activation are connected to
+repository operations. Calibrate/evaluate currently fail closed and do not open
+their supplied data files because no approved B2 calibration/evaluation dataset
+and frozen execution authorization exist. They need an authorized end-to-end
+operator execution path before T042 can close.
+
+The T042 tests started with an intended-RED baseline: 7 behavior failures for
+missing commands, unsupported evaluation query handling, calibrated activation
+gate and inference mapping; 2 safe-boundary checks already passed. After the
+partial implementation, focused calibration/API/inference/registry/prediction/
+worker tests passed **97**. Full CSV pipeline tests excluding the required
+actual-model lane passed **255**. Ruff and `git diff --check` passed. The required
+actual-model lane remains blocked because the original pinned model and manifest
+are absent; this was not treated as a skip or a T042 failure. An initial full CSV
+run also found stale lineage fixture inserts after the new nullable prediction
+column and a migration ledger expected list; tests were updated to include the
+calibration snapshot and V004/V005 migration names, then the non-actual-model
+suite passed. No actual labels, fit/evaluation files, artifacts, model loading,
+calibration, evaluation, or activation were performed.
+
+Environment: Python 3.14.10, uv 0.13.8. Final verification commands:
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t042 backend/tests/csv_pipeline/test_calibration_api.py backend/tests/csv_pipeline/test_calibration.py backend/tests/csv_pipeline/test_calibration_protocol.py backend/tests/csv_pipeline/test_evaluation.py backend/tests/csv_pipeline/test_registry.py backend/tests/csv_pipeline/test_inference.py backend/tests/csv_pipeline/test_prediction_api.py backend/tests/csv_pipeline/test_worker.py -q --tb=short
+# 97 passed.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t042-regression backend/tests/csv_pipeline --ignore=backend/tests/csv_pipeline/test_actual_model.py -q --tb=short
+# 255 passed.
+uv run --locked ruff check backend/src/fraudlens/csv_pipeline backend/tests/csv_pipeline/test_calibration_api.py backend/tests/csv_pipeline/test_inference.py backend/tests/csv_pipeline/test_lineage.py backend/tests/csv_pipeline/test_storage.py
+# All checks passed.
+git diff --check
+# Passed; configured line-ending notices only.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t042-actual backend/tests/csv_pipeline/test_actual_model.py -q --tb=short
+# 1 required failure: original selected model/manifest bundle is absent at the pinned path.
+```
+
+T042 remains open for the authorized calibrate/evaluate execution path and direct
+activation/rollback candidate acceptance tests. B2/T037 is independently
+unresolved. T043 must not imply calibration results until authorized aggregate
+reports exist.

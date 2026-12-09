@@ -391,7 +391,7 @@ def get_predictions(prediction_run_id: str, request: Request, offset: int = 0, l
         'prediction_id': row['prediction_id'], 'event_id': row['event_id'],
         'source_record_number': row['record_number'], 'occurred_at_utc': row['occurred_at_utc'],
         'raw_risk_score': row['raw_score'], 'calibrated_score': row['calibrated_score'],
-        'calibration_status': row['calibration_status'], 'calibration_id': None,
+        'calibration_status': row['calibration_status'], 'calibration_id': row['calibration_id'],
         'raw_threshold': row['raw_threshold'], 'review_status': row['review_status'],
         'model_id': run['model_id'], 'model_sha256': run['model_sha256'],
         'manifest_sha256': run['manifest_sha256'], 'feature_version': run['feature_version'],
@@ -401,6 +401,33 @@ def get_predictions(prediction_run_id: str, request: Request, offset: int = 0, l
         'synthetic_data': True,
     } for row in page['items']]
     return {**page, 'items': items}
+
+
+@router.get('/evaluations/{evaluation_id}')
+def get_calibration_evaluation(evaluation_id: str, request: Request):
+    """Expose completed aggregate-only evaluation reports; no labels or paths."""
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    if request.query_params:
+        return _error(422, 'invalid_request', 'Evaluation query contains an unsupported field.')
+    report = repository.get_calibration_evaluation_report(evaluation_id)
+    if report is None:
+        return _error(404, 'not_found', 'Calibration evaluation report was not found.')
+    # Return only aggregate metrics and closed disposition. Authorization refs,
+    # row identifiers, local paths and repository internals are not public.
+    aggregate = dict(report['report'])
+    for private_field in ('authorization_ref', 'base_hashes_before', 'base_hashes_after'):
+        aggregate.pop(private_field, None)
+    return {
+        'evaluation_id': report['evaluation_id'],
+        'protocol_id': report['protocol_id'],
+        'candidate_eligible': report['candidate_eligible'],
+        'status': report['status'],
+        'created_at_utc': report['created_at_utc'],
+        'report': aggregate,
+    }
 
 
 @router.get('/prediction-runs/{prediction_run_id}/lineage')

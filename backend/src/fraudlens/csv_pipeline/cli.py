@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
 from fraudlens.csv_pipeline.blobs import BlobStore
+from fraudlens.csv_pipeline.calibration_protocol import freeze_protocol
 from fraudlens.csv_pipeline.lineage import resolve_prediction_lineage
 from fraudlens.csv_pipeline.registry import activate_release, register_model
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository
@@ -39,6 +41,32 @@ def main(argv: list[str] | None = None) -> int:
         'reproduce', help='verify a stored prediction and print its safe lineage receipt'
     )
     reproduce_parser.add_argument('--prediction-run-id', required=True)
+    freeze_parser = subparsers.add_parser(
+        'freeze-calibration', help='freeze a label-free protocol and prediction receipts'
+    )
+    freeze_parser.add_argument('--request-json', required=True, type=Path,
+                               help='protocol/receipt JSON beneath CSV_PIPELINE_OPERATOR_ROOT')
+    for name, help_text in (
+        ('calibrate', 'fit an authorized sigmoid mapping'),
+        ('evaluate', 'consume the one-time evaluation authorization'),
+    ):
+        operator_parser = subparsers.add_parser(name, help=help_text)
+        operator_parser.add_argument('--protocol-id', required=True)
+        operator_parser.add_argument('--authorization-json', required=True, type=Path,
+                                     help='authorization receipt beneath CSV_PIPELINE_OPERATOR_ROOT')
+        if name == 'calibrate':
+            operator_parser.add_argument('--fit-data-json', required=True, type=Path,
+                                         help='restricted fit inputs beneath CSV_PIPELINE_OPERATOR_ROOT')
+        else:
+            operator_parser.add_argument('--eval-data-json', required=True, type=Path,
+                                         help='restricted evaluation inputs beneath CSV_PIPELINE_OPERATOR_ROOT')
+    candidate_parser = subparsers.add_parser(
+        'activate-calibration', help='create and activate a candidate after accepted evaluation'
+    )
+    candidate_parser.add_argument('--artifact-id', required=True)
+    candidate_parser.add_argument('--release-id', required=True)
+    candidate_parser.add_argument('--evaluation-id', required=True)
+    candidate_parser.add_argument('--expected-revision', required=True, type=int)
     args = parser.parse_args(argv)
     if args.command != 'worker':
         settings = load_settings()
@@ -55,6 +83,40 @@ def main(argv: list[str] | None = None) -> int:
             elif args.command == 'activate-release':
                 revision = activate_release(repository, args.release_id,
                                             expected_revision=args.expected_revision)
+                print(json.dumps({'release_id': args.release_id, 'revision': revision},
+                                 sort_keys=True, separators=(',', ':')))
+            elif args.command == 'freeze-calibration':
+                request = _read_operator_json(args.request_json)
+                if set(request) != {'protocol', 'fit_prediction_sha256', 'eval_prediction_sha256',
+                                    'fit_target_ids', 'eval_target_ids', 'base_fit_selection_ids',
+                                    'consumed_target_ids', 'reused_validation_ids'}:
+                    raise ValueError('freeze request fields are incomplete or unknown')
+                protocol = freeze_protocol(request['protocol'])
+                receipt = repository.freeze_calibration_protocol(
+                    protocol,
+                    fit_prediction_sha256=request['fit_prediction_sha256'],
+                    eval_prediction_sha256=request['eval_prediction_sha256'],
+                    fit_target_ids=request['fit_target_ids'],
+                    eval_target_ids=request['eval_target_ids'],
+                    base_fit_selection_ids=request['base_fit_selection_ids'],
+                    consumed_target_ids=request['consumed_target_ids'],
+                    reused_validation_ids=request['reused_validation_ids'],
+                )
+                print(json.dumps(receipt, sort_keys=True, separators=(',', ':')))
+            elif args.command in {'calibrate', 'evaluate'}:
+                # Keep the restricted data boundary fail closed. This checkout
+                # has no frozen B2 authorization receipt; do not open either file.
+                print(json.dumps({
+                    'status': 'blocked',
+                    'reason': 'b2_authorized_dataset_and_execution_receipt_unresolved',
+                    'data_files_opened': False,
+                }, sort_keys=True, separators=(',', ':')))
+                return 2
+            elif args.command == 'activate-calibration':
+                revision = repository.activate_calibrated_release(
+                    artifact_id=args.artifact_id, release_id=args.release_id,
+                    evaluation_id=args.evaluation_id, expected_revision=args.expected_revision,
+                )
                 print(json.dumps({'release_id': args.release_id, 'revision': revision},
                                  sort_keys=True, separators=(',', ':')))
             else:
@@ -78,6 +140,23 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, RuntimeError, ValueError):
         logging.error('CSV worker could not start or complete safely')
         return 2
+
+
+def _read_operator_json(path: Path) -> dict[str, object]:
+    """Read bounded operator JSON only from an explicitly configured root."""
+    root_value = os.environ.get('CSV_PIPELINE_OPERATOR_ROOT')
+    if not root_value:
+        raise ValueError('CSV_PIPELINE_OPERATOR_ROOT is required for restricted operator inputs')
+    root = Path(root_value).resolve(strict=True)
+    resolved = path.resolve(strict=True)
+    if not resolved.is_relative_to(root) or resolved == root or resolved.is_symlink():
+        raise ValueError('operator input must resolve beneath CSV_PIPELINE_OPERATOR_ROOT')
+    if resolved.stat().st_size > 1_048_576:
+        raise ValueError('operator JSON exceeds the 1 MiB limit')
+    value = json.loads(resolved.read_text(encoding='utf-8'))
+    if not isinstance(value, dict):
+        raise ValueError('operator JSON must be an object')
+    return value
 
 
 if __name__ == '__main__':

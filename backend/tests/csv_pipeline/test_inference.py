@@ -155,6 +155,7 @@ def test_prediction_contract_calibration_nullability_and_score_bounds(calibrated
         manifest_sha256=MANIFEST_SHA256,
         release_id="release-test",
         occurred_at_utc=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        calibration_id=("calibrator-test" if status == "active" else None),
     )
     if valid:
         assert Prediction(**values)
