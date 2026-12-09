@@ -1,23 +1,21 @@
-## Feature 008 US4 T039/T040 progress ? 2026-12-09
+## Feature 008 US4 T039?T042 progress ? 2026-12-09
 
-T039 is complete as an intended-RED test-writing task. Its nine tests fail only
-at the not-yet-implemented `calibration.py` boundary; Ruff passed. T040 is
-implemented: frozen method protocol, chronological UTC validation, exact joins,
-partition/base-selection and consumed-target exclusion checks, support and
-provenance-receipt validation, scoped V004 immutable protocol/evaluation
-metadata, and one-time authorization consumption with pre-recorded prediction
-hashes. The implementation never opens labels or prediction files. The combined
-T038/T040 checks passed 25 tests; registry, lineage, quality, and preparation
-regressions passed 55; Ruff and `git diff --check` passed.
+T039 and T040 are complete. T041 is implemented: fixed sigmoid/logit mapping,
+finite canonical coefficient manifest and digest, restricted fit-only estimator,
+aggregate metrics/reliability/acceptance, and authorized delayed-performance
+aggregate boundary. Its calibration/protocol tests passed 38; inference/registry/
+worker regressions passed 50; Ruff passed. All test data were invented. No actual
+labels, model artifacts, fitting, or evaluation were used.
 
-T037/B2 remains unresolved: approved independent datasets, base exclusion
-receipts, approved model prediction receipts, and one-time evaluation permission
-are missing. No actual labels, model artifacts, calibration, evaluation, or
-activation were accessed or performed. T041 is next and is fixture-only until
-B2 is resolved. Details: [M4 calibration evidence](evidence/tasks/csv-mlops-m4-calibration.md).
+T042 is next: operator CLI workflows, calibration-aware immutable release and
+inference integration, and safe authorized aggregate API, with tests before the
+behavior change. B2/T037 remains unresolved; real calibration, evaluation, and
+activation must stay unavailable until approved data, frozen model prediction
+receipts, and written authorization exist. See
+[M4 calibration evidence](evidence/tasks/csv-mlops-m4-calibration.md).
 
-**One concrete next step:** implement T041's fixed mapping and aggregate metrics
-against invented fixtures while keeping the real-data lane blocked.
+**One concrete next step:** write intended-RED T042 CLI/API/activation tests, then
+implement operator-only orchestration while preserving the raw-only release path.
 
 Calibration readiness T037 remains open: B2 has no approved independent fit/eval
 pair, provenance/exclusion manifests, or evaluation authorization. The method

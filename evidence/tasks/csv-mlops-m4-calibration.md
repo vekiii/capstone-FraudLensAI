@@ -70,3 +70,47 @@ T037/B2 remains open: no approved independent partitions, model prediction
 receipts, or written one-time authorization. T039 remains complete as a RED test
 task; its nine `calibration.py` missing-behavior failures remain for T041. No
 actual calibration/evaluation was run and no promotion occurred.
+
+## T041 fixed mapping and aggregate-only evaluation
+
+Implemented `calibration.py` with clipped logit, overflow-safe sigmoid, strict
+finite positive-slope coefficients, canonical executable-free JSON serialization
+and parsing, a coefficient manifest with independent SHA-256, and the fixed
+scikit-learn logistic mapping. The estimator configuration matches the frozen
+contract (`C=1e6`, `lbfgs`, `max_iter=1000`, `tol=1e-8`, no class weighting,
+intercept enabled, seed 42). Only eligible fit scores/labels are passed to the
+calibrator estimator; detector and evaluation arguments are ignored by fit and
+the returned evaluation fit count is zero. Nonconvergence, single-class/low
+support, invalid scores and nonpositive slope fail closed.
+
+Implemented `evaluation.py` with raw and calibrated Brier/log loss/AP/ROC AUC,
+precision/recall/F1 with explicit null reasons, confusion counts, fixed 10-bin
+reliability, unchanged raw-threshold decisions for both score reports, and the
+frozen acceptance rule requiring integrity/isolation/convergence, positive slope,
+and both evaluation losses within `1e-12` of raw. It never promotes a candidate.
+The delayed-performance helper uses the T040 authorization, exact label join and
+support boundary and returns aggregates without membership IDs; it does not fit
+or activate a calibrator.
+
+T041 verification (Python 3.14.10, uv 0.13.8):
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t041 backend/tests/csv_pipeline/test_calibration.py backend/tests/csv_pipeline/test_calibration_protocol.py backend/tests/csv_pipeline/test_calibration_storage.py backend/tests/csv_pipeline/test_evaluation.py -q --tb=short
+# 38 passed, including the T039 acceptance suite.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t041-regression backend/tests/csv_pipeline/test_inference.py backend/tests/csv_pipeline/test_prediction_api.py backend/tests/csv_pipeline/test_registry.py backend/tests/csv_pipeline/test_worker.py -q --tb=short
+# 50 passed.
+uv run --locked ruff check backend/src/fraudlens/csv_pipeline/calibration.py backend/src/fraudlens/csv_pipeline/evaluation.py backend/tests/csv_pipeline/test_calibration.py backend/tests/csv_pipeline/test_evaluation.py
+# All checks passed.
+git diff --check
+# Passed; only configured LF-to-CRLF notice was emitted.
+```
+
+Review finding during test work: a first metric fixture expected decisions from
+the calibrated score, contrary to the contract's unchanged raw-threshold rule.
+The test scores were corrected to make the raw-policy golden confusion counts
+accurate; a cross-score case still ensures calibrated decisions are raw-derived.
+The first Ruff run also identified re-export import style; this was corrected and
+the final lint passed. All values remain invented fixtures. T039 and T041 are
+complete; T042 is next. T037/B2 remains open, so actual data fit/evaluation and
+calibrator activation remain blocked and unrun.

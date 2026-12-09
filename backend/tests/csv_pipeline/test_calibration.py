@@ -63,6 +63,21 @@ def test_coefficients_are_finite_positive_slope_and_canonical_data_only_json():
         parse('{"algorithm":"pickle","payload":"not executable"}')
 
 
+def test_calibrator_manifest_is_finite_canonical_json_with_independent_digest():
+    api = _calibration_api()
+    build = _require(api, "build_calibrator_manifest")
+    values = {
+        "a": 1.2, "b": -0.25, "parent_model_sha256": "a" * 64,
+        "parent_manifest_sha256": "b" * 64, "protocol_sha256": "c" * 64,
+        "environment_sha256": "d" * 64, "feature_version": "fixture-feature-v1",
+    }
+    payload, digest = build(**values)
+    assert len(digest) == 64
+    assert build(**values) == (payload, digest)
+    assert b'"a":1.2' in payload and b'"epsilon":1e-12' in payload
+    assert b"pickle" not in payload and b"NaN" not in payload
+
+
 class _DetectorFitSpy:
     def __init__(self):
         self.fit_calls = 0
@@ -76,8 +91,8 @@ def test_fit_uses_only_fit_partition_and_never_fits_detector_or_eval_data():
     api = _calibration_api()
     fit = _require(api, "fit_sigmoid_mapping")
     detector = _DetectorFitSpy()
-    fit_scores = [0.05 + (i % 20) / 100 for i in range(1000)]
-    fit_labels = [int(i % 2 == 0) for i in range(1000)]
+    fit_scores = [0.001 + (i / 999) * 0.998 for i in range(1000)]
+    fit_labels = [int((i % 100) < (10 + int(i / 100) * 8)) for i in range(1000)]
     eval_scores = [0.91, 0.92, 0.93, 0.94]
     eval_labels = [1, 1, 0, 1]
     result = fit(
@@ -94,13 +109,53 @@ def test_fit_uses_only_fit_partition_and_never_fits_detector_or_eval_data():
     assert result.eval_count == 0
 
 
+def test_fit_uses_frozen_estimator_settings_and_only_the_fit_partition():
+    fit = _require(_calibration_api(), "fit_sigmoid_mapping")
+    captured = {}
+
+    class Estimator:
+        def __init__(self, **kwargs):
+            captured["configuration"] = kwargs
+
+        def fit(self, matrix, labels):
+            captured["matrix"] = matrix
+            captured["labels"] = labels
+            self.coef_ = [[1.1]]
+            self.intercept_ = [-0.2]
+            self.n_iter_ = [9]
+            return self
+
+    fit_scores = [i / 999 for i in range(1000)]
+    fit_labels = [int(i % 2 == 0) for i in range(1000)]
+    result = fit(fit_scores, fit_labels, estimator_factory=Estimator,
+                 eval_scores=[0.99], eval_labels=[1])
+    assert captured["configuration"] == {
+        "C": 1e6, "solver": "lbfgs", "max_iter": 1000, "tol": 1e-8,
+        "class_weight": None, "fit_intercept": True, "random_state": 42,
+    }
+    assert len(captured["matrix"]) == len(captured["labels"]) == 1000
+    assert result.eval_count == 0
+
+
 def test_nonconvergence_and_single_class_fit_are_rejected():
     fit = _require(_calibration_api(), "fit_sigmoid_mapping")
-    scores = [0.2 + i / 10000 for i in range(1000)]
+    scores = [0.001 + (i / 999) * 0.998 for i in range(1000)]
     with pytest.raises((TypeError, ValueError), match="class|support|positive|converg"):
         fit(scores, [0] * 1000)
+
+    class NonConvergingEstimator:
+        def __init__(self, **_kwargs):
+            pass
+
+        def fit(self, _features, _labels):
+            self.coef_ = [[1.0]]
+            self.intercept_ = [0.0]
+            self.n_iter_ = [1000]
+            return self
+
     with pytest.raises((TypeError, ValueError), match="converg|fit|coefficient"):
-        fit(scores, [int(i % 2 == 0) for i in range(1000)], force_nonconvergence=True)
+        fit(scores, [int(i % 2 == 0) for i in range(1000)],
+            estimator_factory=NonConvergingEstimator)
 
 
 def test_raw_review_policy_is_unchanged_by_calibrated_probability():
@@ -116,7 +171,7 @@ def test_metric_report_has_denominators_and_explicit_undefined_reasons():
     evaluate = _require(_calibration_api(), "compare_scores")
     report = evaluate(
         labels=[0, 1, 0, 1],
-        raw_scores=[0.1, 0.8, 0.3, 0.7],
+        raw_scores=[0.1, 0.8, 0.2, 0.7],
         calibrated_scores=[0.08, 0.9, 0.25, 0.75],
         threshold=0.2489517623052024,
     )
