@@ -291,3 +291,75 @@ the actual-model lane and T037/B2/T042/T044 gates remain unverified/open.
 Next: implement T049 against these tests, add the scoped operator CLI commands
 and isolation checks, then complete T050 browser/recovery drills with actual
 safe receipts. No actual delayed-label performance execution is authorized here.
+# T049 — Monitoring UI and operator boundaries (2026-12-09)
+
+Request: [original prompt](../../prompts/development/2026-12-09-csv-mlops-t049-t050.md).
+Scope was T049/T050 only; the shared Spec Kit selection was explicitly 008 with
+`SPECIFY_FEATURE_NO_PERSIST=1`. Prerequisite script found the feature artifacts;
+requirements checklist passed (13/13); no extensions/hooks were configured.
+
+## Implementation and review
+
+- `MonitoringPanel` is integrated into Data through preparation/prediction source
+  callbacks. It requires an explicit reference UUID, displays stable/shifted/
+  unavailable/failed/pending states, polls queued/running results, cancels stale
+  requests on source changes/unmount, and validates receipt/source identity.
+- Closed decoders reject unknown fields, invalid digests/UUIDs/versions/policy,
+  nonfinite distances, negative counts, unsupported failure codes and unsafe
+  aggregate extensions. Bins, rates, samples, raw-only/data-only distinctions and
+  null unavailable values are retained. Rate warning validation matches decimal
+  comparison at the strict 0.05 boundary. Operations are bounded to 20 entries.
+- UI shows frozen versions/digests, eligible counts, bin counts/distances, rate
+  warnings, queue/retries/failures, durations/readiness and quality trends. No
+  row cells/labels/paths or account/event metric dimensions are introduced.
+- `register-reference` reuses immutable reference registration and its clean,
+  >=1000 eligible source gate; frozen vocabulary is bounded operator-root JSON,
+  with exactly the two category keys. Receipts expose no filesystem paths.
+- `performance` implements the required unavailable mode. B2 authorization is
+  unresolved; it returns a null-metric safe receipt/exit 2 before DB or file
+  access, even if paths are supplied. **Authorized delayed-label execution is
+  still unimplemented/blocked**; the underlying restricted evaluation function
+  exists, but no receipt or label read was authorized for this work. Tests spy
+  on restricted reads, fitting, evaluation and release activation to forbid them.
+- Operator docs record commands, boundaries and availability. No dependencies,
+  label/model reads, training, reference refresh, promotion or shared DB changes.
+
+## Commands and observed results
+
+```powershell
+$env:SPECIFY_FEATURE_DIRECTORY='specs/008-csv-mlops-pipeline'
+$env:SPECIFY_FEATURE_NO_PERSIST='1'
+.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t049-red2 backend/tests/csv_pipeline/test_monitoring_cli.py -q --tb=line
+# Intended RED: 5 failed, all unsupported CLI command behavior.
+npm.cmd --prefix web test -- --run tests/csv-pipeline-monitoring.test.tsx --reporter=dot
+# Intended RED baseline: 13 missing MonitoringPanel assertion failures.
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t049-green backend/tests/csv_pipeline/test_monitoring_cli.py -q --tb=short
+# GREEN: 5 passed (4.14s).
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t049-regression backend/tests/csv_pipeline --ignore=backend/tests/csv_pipeline/test_actual_model.py -q --tb=short
+# 330 passed (98.05s), actual-model lane explicitly excluded/unverified.
+npm.cmd --prefix web test -- --run tests/csv-pipeline-monitoring.test.tsx --reporter=dot
+# 17 passed: all 13 original cases + queued recovery, source reset,
+# backend wire text/failure codes and explicit prediction-source selection.
+npm.cmd --prefix web test -- --run --reporter=dot
+# Final: 342 passed across 24 files (12.27s).
+npm.cmd --prefix web run build
+# TypeScript checking and Vite production build passed.
+```
+
+Earlier diagnostics: CLI spy names were corrected to the actual existing public
+functions before the final intended RED run. Initial UI GREEN was 12/13 because
+negative wording matched an activation-instruction assertion; wording fixed.
+The first full web run found 3 fresh-page request regressions: operations had
+been fetched before a source existed. Fetch now waits for a preparation; existing
+tests were preserved and all passed. Added fixture prediction ID annotation was
+widened to the contract's `string|null` to resolve typechecking. No production
+acceptance constraints were changed to pass these checks.
+
+Versions: Python 3.14.10 / uv 0.13.8; Node 24.21.0 / npm 11.19.0;
+locked React 18.3.1, TypeScript 7.0.2, Vitest 5.1.0, Vite 8.3.8.
+Existing React SSR/EDA act warnings and the large Three.js build-chunk warning
+remain nonfatal; no monitoring failure was suppressed. These are fixture/jsdom
+checks, not browser review, actual-model validation or second-person reproduction.
+T021/T028/T029/T035/T037/B2/T042/T044 remain open as previously recorded.

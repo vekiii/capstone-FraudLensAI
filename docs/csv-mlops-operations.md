@@ -134,3 +134,43 @@ receipts for investigation. Do not put raw CSV rows, local paths, secrets, or
 evaluation labels in shared logs. If replay or blob verification fails, stop
 using the affected prediction/release, preserve the state for investigation,
 and request the custodian to re-issue a trusted artifact receipt where needed.
+# Monitoring operator workflow (T049)
+
+Prepare a clean source with at least 1000 eligible records after the first 24h.
+Keep the explicit reference UUID and approval receipt; no automatic latest
+baseline or silent refresh exists. Vocabulary JSON is a closed object containing
+only `current_payment_currency` and `current_payment_format`, each a frozen list
+of categories. Use the approved vocabulary for the selected population; score
+references also require the verified prediction source and its pinned versions.
+Do not derive categories by reading labels or refit the model vocabulary.
+
+```powershell
+# From repository root; set the already selected pipeline DB/storage environment.
+$env:PYTHONPATH = 'backend/src'
+$env:CSV_PIPELINE_OPERATOR_ROOT = '<restricted-operator-directory>'
+uv run --locked python -m fraudlens.csv_pipeline.cli register-reference --reference-id <uuid> --preparation-id <uuid> --vocabulary-json <operator-directory/vocabulary.json> --approval-ref <owner-receipt>
+# Add --prediction-run-id <uuid> only for a completed approved score source.
+```
+
+The command returns safe version/digest/sample receipts and rejects an existing
+reference ID. On the Data page, prepare a source, then enter the approved UUID in
+**Population drift and operations**. The panel polls queued/running work, shows
+unavailable metrics with reasons, and clears old results when the source changes.
+It displays frozen bins, counts, rates, policy/versions, queue/retry/failure totals,
+durations and recent quality trends. It cannot register or mutate releases.
+
+```powershell
+uv run --locked python -m fraudlens.csv_pipeline.cli performance --prediction-run-id <uuid>
+```
+
+Until the existing B2 dataset/provenance/exclusion and separate execution receipt
+are resolved, `performance` returns `performance_unavailable`, null metrics and
+exit 2 **before opening files or initializing a database**. Optional
+`--authorization-json`/`--labels-json` paths cannot bypass this gate and are not
+opened or echoed. This is the implemented unavailable mode, not a completed
+authorized delayed-label executor. Its eventual execution must reuse the frozen
+restricted evaluation boundary; monitoring never fits or promotes anything.
+
+Fixture drift is not accuracy or predictive degradation. Actual score monitoring
+still requires approved model artifacts. No browser or peer reproduction is
+implied by successful CLI/API/jsdom checks.

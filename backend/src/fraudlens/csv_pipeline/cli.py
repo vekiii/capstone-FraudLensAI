@@ -67,14 +67,52 @@ def main(argv: list[str] | None = None) -> int:
     candidate_parser.add_argument('--release-id', required=True)
     candidate_parser.add_argument('--evaluation-id', required=True)
     candidate_parser.add_argument('--expected-revision', required=True, type=int)
+    reference_parser = subparsers.add_parser(
+        'register-reference', help='explicitly approve an immutable completed monitoring baseline')
+    reference_parser.add_argument('--reference-id', required=True)
+    reference_parser.add_argument('--preparation-id', required=True)
+    reference_parser.add_argument('--prediction-run-id')
+    reference_parser.add_argument('--vocabulary-json', required=True, type=Path,
+                                  help='frozen category vocabulary beneath CSV_PIPELINE_OPERATOR_ROOT')
+    reference_parser.add_argument('--approval-ref', required=True)
+    performance_parser = subparsers.add_parser(
+        'performance', help='report delayed-label availability; execution stays blocked pending B2')
+    performance_parser.add_argument('--prediction-run-id', required=True)
+    performance_parser.add_argument('--authorization-json', type=Path)
+    performance_parser.add_argument('--labels-json', type=Path)
     args = parser.parse_args(argv)
+    if args.command == 'performance':
+        # No file/DB/model/label access before separately frozen authorization.
+        # Monitoring never fits, promotes or infers labels from review decisions.
+        print(json.dumps({'status': 'performance_unavailable',
+                          'reason': 'b2_authorized_dataset_and_execution_receipt_unresolved',
+                          'metrics': None, 'data_files_opened': False},
+                         sort_keys=True, separators=(',', ':')))
+        return 2
     if args.command != 'worker':
         settings = load_settings()
         blobs = BlobStore(settings.storage_root)
         repository = CsvPipelineRepository(settings.database_path, blobs)
         repository.initialize()
         try:
-            if args.command == 'register-model':
+            if args.command == 'register-reference':
+                vocabulary = _read_operator_json(args.vocabulary_json)
+                if set(vocabulary) != {'current_payment_currency', 'current_payment_format'}:
+                    raise ValueError('closed category vocabulary is required')
+                result = repository.register_monitoring_reference(
+                    reference_id=args.reference_id, preparation_id=args.preparation_id,
+                    prediction_run_id=args.prediction_run_id,
+                    vocabularies=vocabulary, approval_ref=args.approval_ref)
+                profile = result['profile']
+                print(json.dumps({'reference_id': result['id'],
+                    'preparation_id': result['preparation_id'],
+                    'prediction_run_id': result['prediction_run_id'],
+                    'profile_digest': result['profile_digest'],
+                    'eligible_count': profile['eligible_count'],
+                    'policy_version': profile['policy_version'],
+                    'policy_digest': profile['policy_digest'], 'versions': profile['versions']},
+                    sort_keys=True, separators=(',', ':'), allow_nan=False))
+            elif args.command == 'register-model':
                 receipt = register_model(repository, blobs, args.bundle, release_id=args.release_id,
                     trusted=TrustedArtifact(args.expected_manifest_sha256, SOURCE_SHA256, PROTOCOL_SHA256,
                                             FEATURE_VERSION, FEATURE_ORDER),

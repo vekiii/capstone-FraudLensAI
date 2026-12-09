@@ -1,3 +1,22 @@
+## Feature 008 T049 complete; T050 browser check pending — 2026-12-09
+
+Monitoring UI is integrated into Data with strict aggregate decoders, explicit
+reference/source selection, bounded operations, queued polling and stale-source
+cancellation. Operator `register-reference` freezes an approved clean source;
+`performance` returns unavailable before any file/DB access while B2 is unresolved.
+Authorized delayed-label execution remains unimplemented/blocked, not implied by
+command availability. See [M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md)
+and [operator documentation](docs/csv-mlops-operations.md).
+
+T049 checks: 5 CLI tests, 330 backend fixture regressions and 342 web tests passed;
+TypeScript/Vite build passed. No original model or actual label access occurred.
+Existing actual-artifact/calibration/peer-review gates remain open.
+
+**Next step:** finish T050 controlled API/process recovery measurements as a
+supplement; execute the real browser drill when an interactive runtime is
+available. This session has no `node_repl`, required by computer-use, so jsdom and
+API results cannot close the browser requirement. No Phase 8 work is authorized.
+
 ## Feature 008 US5 T047 complete / T048 intended RED — 2026-12-09
 
 T047 is committed as 11340f8: monitoring worker/API, immutable request snapshots,

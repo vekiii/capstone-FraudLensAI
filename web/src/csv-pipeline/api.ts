@@ -1,5 +1,6 @@
 import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, decodeReleaseReadiness, decodePredictionLineage, decodePredictionReplay, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage, type ReleaseReadiness, type PredictionLineage, type PredictionReplay } from './contracts';
 import { decodeCalibrationEvaluation, type CalibrationEvaluation } from './contracts';
+import { decodeMonitoring, decodeMonitoringSubmission, decodeOperations } from './contracts';
 
 const API = '/api/csv-pipeline/v1';
 const CLIENT_HEADER = 'csv-ui-v1';
@@ -11,6 +12,8 @@ export class CsvPipelineApiError extends Error {
 }
 
 const safeMessages: Record<string, string> = {
+  invalid_response: 'The CSV service returned an invalid response.',
+  version_mismatch: 'The reference is incompatible with the target version.',
   pipeline_disabled: 'CSV quality processing is not enabled.',
   origin_not_allowed: 'This page is not allowed to submit CSV files.',
   client_not_allowed: 'This page is not allowed to submit CSV files.',
@@ -27,6 +30,19 @@ const safeMessages: Record<string, string> = {
   pipeline_unavailable: 'The approved model runtime is unavailable; no scores were produced.',
   not_ready: 'This result is not ready to display.',
 };
+
+export async function requestMonitoring(runId: string, referenceId: string, predictionRunId: string | null = null) {
+  const path = predictionRunId ? `/prediction-runs/${encodeURIComponent(predictionRunId)}` : `/runs/${encodeURIComponent(runId)}`;
+  return decodeMonitoringSubmission(await request(`${path}/monitoring`, {
+    method: 'POST', headers: mutationHeaders(key(), 'application/json'), body: JSON.stringify({ reference_id: referenceId }),
+  }));
+}
+export async function getMonitoring(id: string) {
+  return decodeMonitoring(await request(`/monitoring/${encodeURIComponent(id)}`));
+}
+export async function getOperations() {
+  return decodeOperations(await request('/operations?limit=20'));
+}
 
 function key(): string {
   return crypto.randomUUID();

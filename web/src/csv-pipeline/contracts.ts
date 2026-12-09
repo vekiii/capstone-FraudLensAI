@@ -1,4 +1,6 @@
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'blocked' | 'failed';
+export { decodeMonitoring, decodeMonitoringSubmission, decodeOperations } from './monitoring-contracts';
+export type { MonitoringReport, MonitoringReceipt, MonitoringField, Operations } from './monitoring-contracts';
 export type RowOutcome = 'accepted' | 'rejected' | 'duplicate';
 
 export type QualityCounts = {

@@ -64,7 +64,7 @@ function comparison(shifted = false) {
 }
 function receipt(report: ReturnType<typeof comparison> | null = comparison()) {
   return { monitoring_id: monitoringId, job_id: jobId, reference_id: referenceId,
-    target_preparation_id: runId, target_prediction_run_id: null,
+    target_preparation_id: runId, target_prediction_run_id: null as string | null,
     status: report?.status ?? 'failed', reason: report?.reason ?? null, report };
 }
 const operations = {
@@ -121,6 +121,52 @@ async function requestReport(node: HTMLElement) {
 afterEach(() => {
   if (root) act(() => root!.unmount()); root = undefined;
   document.body.replaceChildren(); vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it('polls a queued job through worker recovery to a published result', async () => {
+  vi.useFakeTimers();
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/operations')) return response(operations);
+    if (init?.method === 'POST') return response({ job_id: jobId, monitoring_id: monitoringId, status: 'queued' }, 202);
+    reads += 1;
+    return response(reads === 1 ? { ...receipt(null), status: 'queued' } : receipt());
+  }));
+  const node = mount(await loadPanel()); await requestReport(node);
+  expect(node.textContent).toMatch(/queued/i);
+  expect(node.textContent).not.toMatch(/no drift warning/i);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(node.textContent).toMatch(/no drift warning/i);
+  expect(reads).toBe(2);
+});
+
+it('clears old comparisons and cancels polling when the selected source changes', async () => {
+  vi.useFakeTimers();
+  const fetch = mockService({ ...receipt(null), status: 'running' });
+  const Panel = await loadPanel(); const node = mount(Panel); await requestReport(node);
+  act(() => root!.render(createElement(Panel, { runId: null })));
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(node.textContent).toMatch(/prepare a CSV source/i);
+  expect(node.textContent).not.toMatch(/monitoring status|no drift warning/i);
+  expect(fetch.mock.calls.filter(([url]) => String(url).includes(`/monitoring/${monitoringId}`))).toHaveLength(1);
+});
+
+it('accepts the backend limitation text and safe operational failure codes', async () => {
+  const report = comparison();
+  report.limitations = 'Population drift is a heuristic, not a significance test or predictive degradation. Currency-scoped sums remain influenced by population currency mix.';
+  mockService(receipt(report), { ...operations, error_counts: { INVALID_HEADER: 1 },
+    recent_jobs: [{ ...operations.recent_jobs[0], status: 'failed', reason: 'INVALID_HEADER' }] });
+  const node = mount(await loadPanel()); await requestReport(node);
+  expect(node.textContent).toMatch(/no drift warning/i);
+  expect(node.textContent).toContain('INVALID_HEADER');
+});
+
+it('requests the explicit frozen prediction source when present', async () => {
+  const predictionId = '00000000-0000-4000-8000-000000000076';
+  const fetch = mockService({ ...receipt(), target_prediction_run_id: predictionId });
+  const node = mount(await loadPanel(), { runId, predictionRunId: predictionId }); await requestReport(node);
+  expect(fetch.mock.calls.find(([, init]) => init?.method === 'POST')?.[0]).toBe(`/api/csv-pipeline/v1/prediction-runs/${predictionId}/monitoring`);
 });
 
 it('requires an explicit reference and source without silently selecting a latest baseline', async () => {

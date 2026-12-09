@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { createPreparation, getCsvJob, getFeaturePage, getPreparation, getPredictions, getReleaseReadiness, requestPredictions, CsvPipelineApiError } from './api';
 import type { FeatureRecordPage, PredictionPage, PreparationRun, ReleaseReadiness } from './contracts';
 
-type Props = { datasetId: string | null; releaseId?: string | null; runId?: string | null; predictionRunId?: string | null; qualityRejectedCount?: number; onPredictionRunIdChange?: (id: string | null) => void };
+type Props = { datasetId: string | null; releaseId?: string | null; runId?: string | null; predictionRunId?: string | null; qualityRejectedCount?: number; onPredictionRunIdChange?: (id: string | null) => void; onPreparationRunIdChange?: (id: string | null) => void };
 const MAX_SOURCE_ROWS = 100_000;
 const PAGE_SIZE = 100;
 
-export function PredictionPanel({ datasetId, releaseId = null, runId: initialRunId = null, predictionRunId: initialPredictionId = null, qualityRejectedCount = 0, onPredictionRunIdChange }: Props) {
+export function PredictionPanel({ datasetId, releaseId = null, runId: initialRunId = null, predictionRunId: initialPredictionId = null, qualityRejectedCount = 0, onPredictionRunIdChange, onPreparationRunIdChange }: Props) {
   const [coverageStart, setCoverageStart] = useState('');
   const [coverageEnd, setCoverageEnd] = useState('');
   const [continuous, setContinuous] = useState(true);
@@ -22,6 +22,7 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   const previousDatasetId = useRef(datasetId);
 
   useEffect(() => { onPredictionRunIdChange?.(predictionRunId); }, [predictionRunId, onPredictionRunIdChange]);
+  useEffect(() => { onPreparationRunIdChange?.(runId); }, [runId, onPreparationRunIdChange]);
 
   useEffect(() => {
     if (previousDatasetId.current !== datasetId) {
