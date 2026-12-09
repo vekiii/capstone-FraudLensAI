@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import logging
 import multiprocessing
 import os
 import shutil
@@ -52,6 +53,10 @@ def _stage_process(database_path: str, storage_root: str, lease: ExecutionLease,
         elif details['kind'] == JobKind.PREPARATION.value:
             if not _prepare_dataset(repository, lease, details, source, config_digest):
                 send.send(('failed', 'PREPARATION_FAILED'))
+                return
+        elif details['kind'] == JobKind.PREDICTION.value:
+            if not _predict_preparation(repository, blobs, lease):
+                send.send(('failed', 'MODEL_UNAVAILABLE'))
                 return
         else:
             repository.fail_execution(lease, reason='UNSUPPORTED_STAGE')
@@ -129,6 +134,59 @@ def _prepare_dataset(repository: CsvPipelineRepository, lease: ExecutionLease,
         lease, prepared, config_digest=config_digest,
     )
     return True
+
+
+def _predict_preparation(repository: CsvPipelineRepository, blobs: BlobStore,
+                         lease: ExecutionLease, predictor: Any | None = None) -> bool:
+    """Score the frozen feature snapshot with a selected verified release."""
+    from datetime import datetime
+    from types import MappingProxyType
+
+    from fraudlens.csv_pipeline.inference import score_prepared_batch
+    from fraudlens.csv_pipeline.preparation import PreparedBatch, PreparedFeature
+    from fraudlens.csv_pipeline.registry import load_release_predictor
+
+    request = repository.get_prediction_request(lease.job_id)
+    if request is None:
+        repository.fail_execution(lease, reason='PREDICTION_UNAVAILABLE')
+        return False
+    try:
+        release = repository.get_release(str(request['release_id']))
+        if release is None:
+            raise ValueError('release unavailable')
+        active = predictor or load_release_predictor(blobs, release)
+        prep = repository.get_preparation_request(request['preparation_id'])
+        if prep is None:
+            raise ValueError('preparation unavailable')
+        features: list[PreparedFeature] = []
+        offset = 0
+        while offset < int(prep['feature_count']):
+            page = repository.list_feature_records(request['preparation_id'], offset=offset, limit=500)
+            if not page['items']:
+                break
+            for row in page['items']:
+                features.append(PreparedFeature(row['event_id'], row['record_number'],
+                    datetime.fromisoformat(row['occurred_at_utc'].replace('Z', '+00:00')),
+                    row['feature_version'], MappingProxyType(row['features']),
+                    row['warmup'], row['is_scoreable']))
+            offset += len(page['items'])
+        batch = PreparedBatch(
+            datetime.fromisoformat(str(prep['coverage_start_utc']).replace('Z', '+00:00')),
+            datetime.fromisoformat(str(prep['coverage_end_utc']).replace('Z', '+00:00')),
+            bool(prep['continuous']), bool(prep['synthetic']), int(prep['accepted_count']),
+            int(prep['rejected_count']), int(prep['duplicate_count']), bool(prep['scoring_eligible']),
+            None if prep['first_scoreable_at_utc'] is None else datetime.fromisoformat(
+                str(prep['first_scoreable_at_utc']).replace('Z', '+00:00')),
+            (), tuple(features), str(prep['feature_digest']))
+        predictions = score_prepared_batch(batch, active, dataset_sha256=str(request['source_digest']),
+            model_id=str(request['model_id']), model_sha256=str(request['model_sha256']),
+            manifest_sha256=str(request['manifest_sha256']), release_id=str(request['release_id']))
+        repository.publish_predictions(lease, predictions)
+        return True
+    except Exception:
+        logging.getLogger(__name__).exception('CSV prediction stage failed safely')
+        repository.fail_execution(lease, reason='MODEL_UNAVAILABLE')
+        return False
 
 
 class CsvPipelineWorker:

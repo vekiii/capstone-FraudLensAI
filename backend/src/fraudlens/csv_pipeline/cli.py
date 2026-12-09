@@ -5,9 +5,20 @@ import argparse
 import json
 import logging
 import time
+from pathlib import Path
 
+from fraudlens.csv_pipeline.blobs import BlobStore
+from fraudlens.csv_pipeline.registry import activate_release, register_model
+from fraudlens.csv_pipeline.repository import CsvPipelineRepository
 from fraudlens.csv_pipeline.settings import load_settings
 from fraudlens.csv_pipeline.worker import CsvPipelineWorker, safe_receipt
+from fraudlens.data.features import FEATURE_ORDER, FEATURE_VERSION
+from fraudlens.scoring.artifacts import TrustedArtifact
+from fraudlens.scoring.model_scorer import (
+    MODEL_SHA256,
+    PROTOCOL_SHA256,
+    SOURCE_SHA256,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,7 +27,35 @@ def main(argv: list[str] | None = None) -> int:
     worker_parser = subparsers.add_parser('worker', help='run the local bounded quality worker')
     worker_parser.add_argument('--once', action='store_true', help='process at most one job')
     worker_parser.add_argument('--poll-seconds', type=float, default=1.0)
+    register_parser = subparsers.add_parser('register-model', help='register the externally pinned local model bundle')
+    register_parser.add_argument('--bundle', required=True, type=Path)
+    register_parser.add_argument('--expected-manifest-sha256', required=True)
+    register_parser.add_argument('--release-id', required=True)
+    activate_parser = subparsers.add_parser('activate-release', help='select a verified release using revision CAS')
+    activate_parser.add_argument('--release-id', required=True)
+    activate_parser.add_argument('--expected-revision', required=True, type=int)
     args = parser.parse_args(argv)
+    if args.command != 'worker':
+        settings = load_settings()
+        blobs = BlobStore(settings.storage_root)
+        repository = CsvPipelineRepository(settings.database_path, blobs)
+        repository.initialize()
+        try:
+            if args.command == 'register-model':
+                receipt = register_model(repository, blobs, args.bundle, release_id=args.release_id,
+                    trusted=TrustedArtifact(args.expected_manifest_sha256, SOURCE_SHA256, PROTOCOL_SHA256,
+                                            FEATURE_VERSION, FEATURE_ORDER),
+                    expected_model_sha256=MODEL_SHA256)
+                print(json.dumps(receipt.safe_receipt(), sort_keys=True, separators=(',', ':')))
+            else:
+                revision = activate_release(repository, args.release_id,
+                                            expected_revision=args.expected_revision)
+                print(json.dumps({'release_id': args.release_id, 'revision': revision},
+                                 sort_keys=True, separators=(',', ':')))
+            return 0
+        except Exception as exc:
+            logging.error('Model registry operation failed safely (%s)', type(exc).__name__)
+            return 2
     if args.poll_seconds < 0.1 or args.poll_seconds > 60:
         parser.error('--poll-seconds must be between 0.1 and 60')
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')

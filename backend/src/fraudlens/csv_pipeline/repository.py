@@ -288,6 +288,10 @@ class CsvPipelineRepository:
                             (retry_status, 'LEASE_EXPIRED' if retry_status == 'failed' else None,
                              now_text, active['job_id']),
                         )
+                    elif old_job['kind'] == JobKind.PREDICTION.value:
+                        retry_status = 'failed' if old_job['attempt'] >= MAX_ATTEMPTS else 'queued'
+                        connection.execute('UPDATE prediction_runs SET status=?,reason=?,updated_at_utc=? WHERE job_id=?',
+                            (retry_status, 'LEASE_EXPIRED' if retry_status == 'failed' else None, now_text, active['job_id']))
 
             job = connection.execute(
                 "SELECT * FROM jobs WHERE status='queued' ORDER BY created_at_utc, id LIMIT 1"
@@ -316,6 +320,12 @@ class CsvPipelineRepository:
                 connection.execute(
                     "UPDATE preparation_runs SET status='running', reason=NULL, updated_at_utc=? "
                     "WHERE id=? AND status IN ('queued', 'running')",
+                    (now_text, job['id']),
+                )
+            elif job['kind'] == JobKind.PREDICTION.value:
+                connection.execute(
+                    "UPDATE prediction_runs SET status='running', reason=NULL, updated_at_utc=? "
+                    "WHERE job_id=? AND status IN ('queued', 'running')",
                     (now_text, job['id']),
                 )
             connection.execute(
@@ -489,6 +499,10 @@ class CsvPipelineRepository:
                 raise StaleLeaseError('execution lease changed before failure publication')
             connection.execute(
                 "UPDATE preparation_runs SET status='failed', reason=?, updated_at_utc=? WHERE id=?",
+                (reason, _utc_text(now), str(lease.job_id)),
+            )
+            connection.execute(
+                "UPDATE prediction_runs SET status='failed', reason=?, updated_at_utc=? WHERE job_id=?",
                 (reason, _utc_text(now), str(lease.job_id)),
             )
             connection.commit()
@@ -778,6 +792,8 @@ class CsvPipelineRepository:
                 "UPDATE preparation_runs SET status='queued', reason=NULL, updated_at_utc=? WHERE id=?",
                 (now, normalized),
             )
+            connection.execute("UPDATE prediction_runs SET status='queued',reason=NULL,updated_at_utc=? WHERE job_id=?",
+                               (now, normalized))
             connection.commit()
         return self.get_job_details(normalized) or {}, True
 
@@ -790,6 +806,214 @@ class CsvPipelineRepository:
         with self.connection() as connection:
             row = connection.execute('SELECT * FROM datasets WHERE id=?', (normalized,)).fetchone()
         return None if row is None else dict(row)
+
+    def register_model_release(self, model: dict[str, object], release_id: str) -> None:
+        """Insert one verified immutable model/release pair."""
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if connection.execute('SELECT 1 FROM model_releases WHERE release_id=?', (release_id,)).fetchone():
+                connection.rollback()
+                raise RepositoryError('release identity already exists')
+            connection.execute(
+                'INSERT OR IGNORE INTO registered_models '
+                '(model_id,model_sha256,manifest_sha256,model_blob_digest,manifest_blob_digest,artifact_key,'
+                'source_sha256,protocol_sha256,feature_version,feature_order_json,code_digest,environment_digest,'
+                'threshold,runtime_json,created_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (model['model_id'], model['model_sha256'], model['manifest_sha256'],
+                 model['model_blob_digest'], model['manifest_blob_digest'], model['artifact_key'],
+                 model['source_sha256'], model['protocol_sha256'], model['feature_version'],
+                 model['feature_order_json'], model['code_digest'], model['environment_digest'],
+                 model['threshold'], model['runtime_json'], now),
+            )
+            existing = connection.execute('SELECT * FROM registered_models WHERE model_id=?',
+                                           (model['model_id'],)).fetchone()
+            if existing is None or any(existing[key] != model[key] for key in model):
+                connection.rollback()
+                raise RepositoryError('model identity conflicts with immutable registration')
+            connection.execute('INSERT INTO model_releases VALUES (?, ?, ?, ?)',
+                               (release_id, model['model_id'], 'verified', now))
+            connection.commit()
+
+    def get_release(self, release_id: str) -> dict[str, object] | None:
+        with self.connection() as connection:
+            row = connection.execute(
+                'SELECT r.release_id,r.status,r.created_at_utc,m.* FROM model_releases r '
+                'JOIN registered_models m ON m.model_id=r.model_id WHERE r.release_id=?', (release_id,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def activate_release(self, release_id: str, *, expected_revision: int) -> int:
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if connection.execute("SELECT 1 FROM model_releases WHERE release_id=? AND status='verified'",
+                                  (release_id,)).fetchone() is None:
+                connection.rollback()
+                raise KeyError('release_not_found')
+            current = connection.execute('SELECT revision FROM active_csv_release WHERE singleton=1').fetchone()
+            revision = 0 if current is None else current['revision']
+            if type(expected_revision) is not int or revision != expected_revision:
+                connection.rollback()
+                raise RepositoryError('active release revision conflict')
+            new_revision = revision + 1
+            connection.execute('INSERT INTO active_csv_release VALUES (1,?,?,?) '
+                'ON CONFLICT(singleton) DO UPDATE SET release_id=excluded.release_id,'
+                'revision=excluded.revision,updated_at_utc=excluded.updated_at_utc',
+                (release_id, new_revision, now))
+            connection.commit()
+            return new_revision
+
+    def get_active_release(self) -> dict[str, object] | None:
+        with self.connection() as connection:
+            row = connection.execute('SELECT a.revision,a.updated_at_utc,r.* FROM active_csv_release a '
+                'JOIN model_releases r ON r.release_id=a.release_id WHERE a.singleton=1').fetchone()
+        return None if row is None else dict(row)
+
+    def submit_prediction(self, preparation_id: UUID | str, *, release_id: str,
+                          idempotency_key: str) -> dict[str, str]:
+        normalized = str(UUID(str(preparation_id)))
+        IdempotencyRequest(idempotency_key=idempotency_key, request_fingerprint='0'*64)
+        now = _utc_text(datetime.now(timezone.utc))
+        job_id, prediction_id = uuid4(), uuid4()
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            prep = connection.execute('SELECT * FROM preparation_runs WHERE id=?', (normalized,)).fetchone()
+            if prep is None:
+                connection.rollback()
+                raise KeyError('not_found')
+            if (prep['status'] != 'complete' or not prep['scoring_eligible'] or prep['rejected_count'] != 0
+                    or prep['accepted_count'] <= 0):
+                connection.rollback()
+                raise ValueError('preparation_ineligible')
+            release = connection.execute("SELECT * FROM model_releases WHERE release_id=? AND status='verified'",
+                                         (release_id,)).fetchone()
+            if release is None:
+                connection.rollback()
+                raise KeyError('release_not_found')
+            model = connection.execute('SELECT * FROM registered_models WHERE model_id=?',
+                                        (release['model_id'],)).fetchone()
+            if connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= MAX_QUEUED_JOBS:
+                connection.rollback()
+                raise QueueCapacityError('CSV pipeline queue is full')
+            fingerprint = hashlib.sha256(
+                f"{normalized}|{prep['feature_digest']}|{release_id}|{model['model_sha256']}".encode()
+            ).hexdigest()
+            old = connection.execute('SELECT * FROM prediction_runs WHERE preparation_id=? AND idempotency_key=?',
+                                     (normalized, idempotency_key)).fetchone()
+            if old:
+                if old['request_fingerprint'] != fingerprint:
+                    connection.rollback()
+                    raise IdempotencyConflict('prediction key conflicts')
+                connection.rollback()
+                return {'job_id': old['job_id'], 'run_id': old['preparation_id'],
+                        'prediction_run_id': old['id'], 'status': old['status']}
+            source = connection.execute('SELECT source_digest FROM datasets WHERE id=?',
+                                        (prep['dataset_id'],)).fetchone()[0]
+            connection.execute('INSERT INTO jobs '
+                '(id,kind,request_fingerprint,idempotency_key,source_digest,status,stage,attempt,lease_generation,'
+                'dataset_id,created_at_utc,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                (str(job_id), 'prediction', fingerprint, idempotency_key, source, 'queued', 'prediction',
+                 0, 0, prep['dataset_id'], now, now))
+            connection.execute('INSERT INTO prediction_runs '
+                '(id,job_id,preparation_id,release_id,model_id,model_sha256,manifest_sha256,feature_digest,'
+                'request_fingerprint,idempotency_key,status,created_at_utc,updated_at_utc) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (str(prediction_id), str(job_id), normalized, release_id, model['model_id'], model['model_sha256'],
+                 model['manifest_sha256'], prep['feature_digest'], fingerprint, idempotency_key, 'queued', now, now))
+            connection.commit()
+        return {'job_id': str(job_id), 'run_id': normalized,
+                'prediction_run_id': str(prediction_id), 'status': 'queued'}
+
+    def get_prediction_request(self, prediction_run_id: UUID | str) -> dict[str, object] | None:
+        try:
+            normalized = str(UUID(str(prediction_run_id)))
+        except (ValueError, TypeError, AttributeError):
+            return None
+        with self.connection() as connection:
+            row = connection.execute('SELECT p.*,j.status AS job_status,d.source_digest,pr.config_digest,'
+                '(SELECT feature_version FROM feature_records WHERE preparation_id=pr.id LIMIT 1) AS feature_version,'
+                'm.code_digest,m.environment_digest FROM prediction_runs p '
+                'JOIN jobs j ON j.id=p.job_id JOIN preparation_runs pr ON pr.id=p.preparation_id '
+                'JOIN datasets d ON d.id=pr.dataset_id JOIN registered_models m ON m.model_id=p.model_id '
+                'WHERE p.id=? OR p.job_id=?',
+                (normalized, normalized)).fetchone()
+        return None if row is None else dict(row)
+
+    def list_predictions(self, prediction_run_id: UUID | str, *, offset: int = 0,
+                         limit: int = 100) -> dict[str, object]:
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError('offset must be a nonnegative integer')
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError('limit must be between 1 and 500')
+        normalized = str(UUID(str(prediction_run_id)))
+        with self.connection() as connection:
+            run = connection.execute('SELECT * FROM prediction_runs WHERE id=?', (normalized,)).fetchone()
+            if run is None:
+                raise KeyError('not_found')
+            if run['status'] != 'succeeded':
+                raise RuntimeError('prediction publication is not complete')
+            total = run['prediction_count']
+            rows = connection.execute('SELECT * FROM predictions WHERE prediction_run_id=? '
+                'ORDER BY occurred_at_utc,record_number LIMIT ? OFFSET ?',
+                (normalized, limit, offset)).fetchall()
+        return {'items': [dict(row) for row in rows], 'total': total, 'offset': offset, 'limit': limit}
+
+    def publish_predictions(self, lease: ExecutionLease, predictions: Sequence[object], *,
+                            now_utc: datetime | None = None) -> None:
+        from fraudlens.csv_pipeline.inference import Prediction
+        now = _utc_datetime(now_utc)
+        timestamp = _utc_text(now)
+        run_id = str(lease.job_id)
+        with self.connection() as connection:
+            row = connection.execute('SELECT id FROM prediction_runs WHERE job_id=?', (run_id,)).fetchone()
+            if row is None:
+                raise RepositoryError('prediction run unavailable')
+            prediction_run_id = row['id']
+        payload = json.dumps([{'event_id': item.event_id, 'record_number': item.record_number,
+            'occurred_at_utc': _utc_text(item.occurred_at_utc), 'raw_score': item.raw_score,
+            'calibrated_score': item.calibrated_score, 'calibration_status': item.calibration_status.value,
+            'raw_threshold': item.raw_threshold, 'review_status': item.review_status,
+            'transaction_id': item.transaction_id, 'dataset_sha256': item.dataset_sha256,
+            'model_id': item.model_id, 'model_sha256': item.model_sha256,
+            'manifest_sha256': item.manifest_sha256, 'release_id': item.release_id}
+            for item in predictions], sort_keys=True, separators=(',', ':')).encode()
+        blob_digest = self.blob_store.put(payload).digest
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            self._check_fence(connection, lease, now)
+            run = connection.execute("SELECT * FROM prediction_runs WHERE id=? AND status='running'",
+                                     (prediction_run_id,)).fetchone()
+            if run is None:
+                raise StaleLeaseError('prediction run is not running')
+            prep = connection.execute('SELECT p.*,d.source_digest FROM preparation_runs p '
+                'JOIN datasets d ON d.id=p.dataset_id WHERE p.id=?', (run['preparation_id'],)).fetchone()
+            scoreable = {item['event_id']: item['record_number'] for item in connection.execute(
+                'SELECT event_id,record_number FROM feature_records WHERE preparation_id=? AND is_scoreable=1',
+                (run['preparation_id'],)).fetchall()}
+            if len(predictions) != len(scoreable) or any(
+                not isinstance(item, Prediction) or item.event_id not in scoreable
+                or scoreable[item.event_id] != item.record_number
+                or item.dataset_sha256 != prep['source_digest'] or item.model_id != run['model_id']
+                or item.model_sha256 != run['model_sha256'] or item.manifest_sha256 != run['manifest_sha256']
+                or item.release_id != run['release_id'] for item in predictions):
+                raise RepositoryError('prediction rows do not match the frozen feature/model snapshot')
+            for item in predictions:
+                connection.execute('INSERT INTO predictions '
+                    '(prediction_id,prediction_run_id,event_id,record_number,occurred_at_utc,transaction_id,'
+                    'raw_score,calibrated_score,calibration_status,raw_threshold,review_status) '
+                    'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                    (str(uuid4()), prediction_run_id, item.event_id, item.record_number,
+                     _utc_text(item.occurred_at_utc), item.transaction_id, item.raw_score,
+                     item.calibrated_score, item.calibration_status.value, item.raw_threshold, item.review_status))
+            connection.execute("UPDATE prediction_runs SET status='succeeded',prediction_count=?,"
+                "predictions_blob_digest=?,updated_at_utc=? WHERE id=?",
+                (len(predictions), blob_digest, timestamp, prediction_run_id))
+            connection.execute("UPDATE jobs SET status='succeeded',updated_at_utc=? WHERE id=? AND lease_generation=?",
+                               (timestamp, run_id, lease.generation))
+            connection.execute('DELETE FROM execution_lease WHERE singleton=1 AND job_id=? AND generation=?',
+                               (run_id, lease.generation))
+            connection.commit()
 
     def list_row_outcomes(
         self,

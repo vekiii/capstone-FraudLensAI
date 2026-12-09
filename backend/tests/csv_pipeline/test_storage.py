@@ -322,6 +322,7 @@ def test_scoped_migration_is_idempotent_and_never_touches_investigation_database
     assert [row[0] for row in versions] == [
         'V001__ingestion.sql', 'V002__features_predictions.sql',
         'V002__retry_idempotency.sql',
+        'V003__model_registry_predictions.sql',
     ]
     assert investigation_db.read_bytes() == original_bytes
 

@@ -320,3 +320,68 @@ def operations(request: Request):
     with repository.connection() as connection:
         total = connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
     return {'queue_size': total}
+
+
+@router.post('/runs/{run_id}/predictions')
+async def submit_predictions(run_id: str, request: Request):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    settings, repository = initialized
+    blocked = _mutation_guard(request, settings)
+    if blocked:
+        return blocked
+    key = request.headers.get('idempotency-key', '')
+    try:
+        IdempotencyRequest(idempotency_key=key, request_fingerprint='0'*64)
+        body = await request.json()
+        if not isinstance(body, dict) or set(body) != {'release_id'} or not isinstance(body['release_id'], str):
+            raise ValueError('closed request body required')
+        receipt = repository.submit_prediction(run_id, release_id=body['release_id'], idempotency_key=key)
+    except ValueError as exc:
+        if str(exc) == 'preparation_ineligible':
+            return _error(409, 'scoring_ineligible', 'Preparation is not eligible for scoring.')
+        return _error(422, 'invalid_request', 'Prediction request is invalid.')
+    except IdempotencyConflict:
+        return _error(409, 'idempotency_conflict', 'Idempotency-Key is bound to different prediction input.')
+    except QueueCapacityError:
+        return _error(429, 'queue_full', 'CSV pipeline queue is full.', True)
+    except KeyError:
+        return _error(404, 'not_found', 'Preparation or release not found.')
+    except Exception as exc:
+        logger.error('Prediction request could not be queued (%s)', type(exc).__name__)
+        return _error(503, 'pipeline_unavailable', 'Prediction request could not be accepted.', True)
+    return JSONResponse(status_code=202, content=receipt)
+
+
+@router.get('/prediction-runs/{prediction_run_id}/predictions')
+def get_predictions(prediction_run_id: str, request: Request, offset: int = 0, limit: int = 100):
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    if set(request.query_params) - {'offset', 'limit'}:
+        return _error(422, 'invalid_request', 'Prediction query contains an unsupported field.')
+    try:
+        run = repository.get_prediction_request(prediction_run_id)
+        if run is None:
+            return _error(404, 'not_found', 'Prediction run not found.')
+        page = repository.list_predictions(prediction_run_id, offset=offset, limit=limit)
+    except RuntimeError:
+        return _error(409, 'not_ready', 'Prediction publication is not complete.')
+    except (ValueError, TypeError):
+        return _error(422, 'invalid_request', 'Prediction page is invalid.')
+    items = [{
+        'prediction_id': row['prediction_id'], 'event_id': row['event_id'],
+        'source_record_number': row['record_number'], 'occurred_at_utc': row['occurred_at_utc'],
+        'raw_risk_score': row['raw_score'], 'calibrated_score': row['calibrated_score'],
+        'calibration_status': row['calibration_status'], 'calibration_id': None,
+        'raw_threshold': row['raw_threshold'], 'review_status': row['review_status'],
+        'model_id': run['model_id'], 'model_sha256': run['model_sha256'],
+        'manifest_sha256': run['manifest_sha256'], 'feature_version': run['feature_version'],
+        'feature_digest': run['feature_digest'], 'release_id': run['release_id'],
+        'input_digest': run['source_digest'], 'config_digest': run['config_digest'],
+        'code_digest': run['code_digest'], 'environment_digest': run['environment_digest'],
+        'synthetic_data': True,
+    } for row in page['items']]
+    return {**page, 'items': items}
