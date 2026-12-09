@@ -35,6 +35,6 @@ The local interpreter and installed package metadata match those two pins. The l
 
 **B1 remains unresolved.** The artifact custodian must provide the original selected native text model, matching manifest and provenance/receipt. Verify both file hashes against the independent pins and the manifest's source/protocol/feature/runtime/vocabulary/matrix declarations, then execute the existing required positive original-artifact verification. Do not update expected hashes to fit the available alternate model.
 
-**B3 remains partially open.** Local Python and LightGBM versions match. Verify pinned container/runtime images and real artifact execution when the T052 container work and original artifact are available. **B4 remains open** for the separate CSV vector inference boundary and original-score parity. T021 remains unchecked; T028 and actual inference remain open. Calibration labels were not read.
+**B3 remains partially open.** Local Python and LightGBM versions match. Verify pinned container/runtime images and real artifact execution when the T052 container work and original artifact are available. T022/T023 now implement and fixture-test the CSV vector inference boundary; **B4 remains open for original-model score parity**. T021 remains unchecked; T028 and actual inference remain open. Calibration labels were not read.
 
 Related T020 implementation and test evidence: [M2 persistence evidence](csv-mlops-m2-preparation-persistence.md).

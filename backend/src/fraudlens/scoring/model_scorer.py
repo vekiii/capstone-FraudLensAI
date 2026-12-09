@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -12,7 +11,7 @@ from typing import Any
 from fraudlens.contracts import PredictionResult
 from fraudlens.data.features import FEATURE_ORDER, FEATURE_VERSION
 from fraudlens.scoring import Scorer
-from fraudlens.scoring.artifacts import ArtifactError, TrustedArtifact, read_verified_artifact
+from fraudlens.scoring.artifacts import TrustedArtifact
 
 MODEL_SHA256 = '3b4e4019312d60610dd0094c6697897a061611a60e7777ed7be35e133af9451c'
 MANIFEST_SHA256 = 'c766e90159a70eff2d1f29d5ff425029af20ff123f1fad08e45f9fc416076d45'
@@ -102,33 +101,24 @@ class ModelScorer(Scorer[FeatureTransaction, PredictionResult]):
 
     def __init__(self, artifact_root: Path):
         try:
-            import lightgbm as lgb
-
-            from fraudlens.training.boundaries import TrainingPreprocessor
+            from fraudlens.scoring.vector_predictor import VerifiedVectorPredictor
         except ImportError as exc:
             raise ModelUnavailable('model runtime unavailable') from exc
         trusted = TrustedArtifact(MANIFEST_SHA256, SOURCE_SHA256, PROTOCOL_SHA256,
                                   FEATURE_VERSION, FEATURE_ORDER)
         try:
-            model_bytes, manifest = read_verified_artifact(artifact_root, ARTIFACT_ID, trusted)
-            if (hashlib.sha256(model_bytes).hexdigest() != MODEL_SHA256
-                    or manifest['threshold'] != THRESHOLD):
-                raise ArtifactError('selected model or threshold mismatch')
-            booster = lgb.Booster(model_str=model_bytes.decode('utf-8'))
-            if booster.num_feature() != 32:
-                raise ArtifactError('model feature width mismatch')
-        except (ArtifactError, ValueError, UnicodeDecodeError, lgb.basic.LightGBMError) as exc:
+            self.predictor = VerifiedVectorPredictor.load(
+                artifact_root, ARTIFACT_ID, trusted,
+                expected_model_sha256=MODEL_SHA256,
+                expected_threshold=THRESHOLD,
+            )
+        except (ValueError, UnicodeDecodeError) as exc:
             raise ModelUnavailable('model artifact unavailable or incompatible') from exc
-        self.booster = booster
-        self.manifest = manifest
-        self.preprocessor = TrainingPreprocessor(
-            tuple(manifest['currency_vocabulary']), tuple(manifest['format_vocabulary']))
+        self.booster = self.predictor.booster
+        self.preprocessor = self.predictor.preprocessor
 
     def score(self, transaction: FeatureTransaction) -> PredictionResult:
-        import lightgbm as lgb
-        import numpy as np
-
-        from fraudlens.training.boundaries import _validate_row
+        from fraudlens.scoring.vector_predictor import VerifiedVectorPredictor
         if not isinstance(transaction, FeatureTransaction) or not transaction.is_scoreable:
             raise ModelUnavailable('transaction is not scoreable')
         if not valid_canonical_id(transaction.transaction_id):
@@ -137,18 +127,12 @@ class ModelScorer(Scorer[FeatureTransaction, PredictionResult]):
             instant = datetime.fromisoformat(transaction.occurred_at_utc)
             if instant.tzinfo is None or instant.utcoffset().total_seconds() != 0:
                 raise ValueError('event time must be UTC')
-            row = {'transaction_id': transaction.transaction_id, **transaction.features}
-            _validate_row(row)
-            transformed = self.preprocessor.transform((row,))
-            matrix = self.preprocessor.matrix(transformed)
-            if matrix.shape != (1, 32):
-                raise ValueError('model matrix width mismatch')
-            prediction = np.asarray(self.booster.predict(matrix, num_threads=4), dtype=np.float64)
-            if prediction.shape != (1,):
-                raise ValueError('model output shape mismatch')
-            value = float(prediction[0])
-            if not math.isfinite(value) or not 0 <= value <= 1:
-                raise ValueError('model score outside [0,1]')
+            predictor = getattr(self, 'predictor', None)
+            if predictor is None:
+                # Preserve the existing injected test seam, using the same
+                # matrix and score validation as the authenticated loader.
+                predictor = VerifiedVectorPredictor(self.booster, self.preprocessor)
+            value = predictor.predict(transaction.features)
             facts = transaction.features
             explanation = (
                 'Synthetic AML risk score for this transaction. Observed features: '
@@ -166,6 +150,5 @@ class ModelScorer(Scorer[FeatureTransaction, PredictionResult]):
                 scored_at=instant.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
                 explanation=explanation,
             )
-        except (KeyError, TypeError, ValueError, OverflowError,
-                lgb.basic.LightGBMError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ModelUnavailable('transaction features or score are invalid') from exc
