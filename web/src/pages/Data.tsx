@@ -3,6 +3,7 @@ import { useShowcaseData } from "../site-data";
 import { QualityPanel } from "../csv-pipeline/QualityPanel";
 import { PredictionPanel } from "../csv-pipeline/PredictionPanel";
 import { LineagePanel } from "../csv-pipeline/LineagePanel";
+import { CalibrationPanel } from "../csv-pipeline/CalibrationPanel";
 import { useState } from "react";
 
 const datasetFacts = [
@@ -21,6 +22,7 @@ export function DataPage() {
     <QualityPanel onDatasetReady={(id, rejectedCount) => setDataset({ id, rejectedCount })} />
     <PredictionPanel datasetId={dataset?.id ?? null} qualityRejectedCount={dataset?.rejectedCount ?? 0} onPredictionRunIdChange={setPredictionRunId} />
     <LineagePanel predictionRunId={predictionRunId} />
+    <CalibrationPanel />
     <section className="section-block"><SectionTitle index="01">Dataset notes</SectionTitle><div className="facts-table">{datasetFacts.map(([k, v]) => <div className="fact-row" key={k}><span>{k}</span><p>{v}</p></div>)}</div><p className="caption">Dataset size, date range, licences and measured class balance will appear when generated evidence is available.</p></section>
     <section className="section-block dark-section"><Eyebrow>02 / EXPLORATORY ANALYSIS</Eyebrow><h2>Describe before you decide.</h2><div className="metric-grid compact">{["Class balance", "Amount distribution", "Hourly pattern", "Currency mix"].map((label) => <div className="metric" key={label}><span>{label}</span><strong><NotMeasured>{data?.eda.label ?? "Loading EDA source…"}</NotMeasured></strong><small>Source: {data?.eda.source_version ?? "—"}</small></div>)}</div><p className="disclaimer">Accuracy alone is not an appropriate summary for rare events.</p></section>
     <section className="section-block feature-history"><SectionTitle index="03">History-v1 features</SectionTitle><p className="lead-copy">Each snapshot uses only prior events in the half-open window [event time − 24 hours, event time). Equal-time peers do not enter the snapshot.</p><div className="feature-table"><div className="feature-header"><span>FIELD</span><span>DEFINITION</span></div>{(data?.features.features ?? []).map((feature, index) => <div className="feature-row" key={feature.name}><span>{String(index + 1).padStart(2, "0")} · {feature.name}</span><p>{feature.definition}</p></div>)}</div></section>

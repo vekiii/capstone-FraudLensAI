@@ -100,6 +100,101 @@ export class CsvPipelineContractError extends Error {
   constructor() { super('The CSV service returned an invalid response.'); }
 }
 
+export type ReliabilityBin = {
+  bin_index: number; lower_inclusive: number; upper_exclusive: number | null;
+  count: number; mean_predicted: number | null; observed_positive_rate: number | null;
+};
+export type EvaluationMetrics = {
+  brier: number; log_loss: number; average_precision: number | null; roc_auc: number | null;
+  precision: number | null; recall: number | null; f1: number | null;
+  average_precision_undefined_reason: string | null; roc_auc_undefined_reason: string | null;
+  precision_undefined_reason: string | null; recall_undefined_reason: string | null; f1_undefined_reason: string | null;
+  confusion: { true_positive: number; false_positive: number; true_negative: number; false_negative: number };
+  decision_threshold: number; decision_source: string; reliability_bins: ReliabilityBin[];
+};
+export type CalibrationEvaluation = {
+  evaluation_id: string; protocol_id: string; candidate_eligible: boolean;
+  status: 'completed'; created_at_utc: string;
+  report: {
+    eligible_count: number; positive_count: number; negative_count: number; prevalence: number;
+    raw_threshold: number; classification_policy: string;
+    raw: EvaluationMetrics; calibrated: EvaluationMetrics;
+    candidate: { eligible: boolean; reasons: string[]; automatic_promotion: false; activation_required: string };
+    auto_promoted: false; activation_required: string;
+  };
+};
+
+const activationPolicy = 'explicit_operator_acceptance_new_release';
+const rawThreshold = 0.2489517623052024;
+function safeToken(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
+}
+export function decodeCalibrationEvaluation(value: unknown): CalibrationEvaluation {
+  if (!record(value)) throw new CsvPipelineContractError();
+  closed(value, ['evaluation_id', 'protocol_id', 'candidate_eligible', 'status', 'created_at_utc', 'report']);
+  if (!safeToken(value.evaluation_id) || !safeToken(value.protocol_id) || typeof value.candidate_eligible !== 'boolean' ||
+      value.status !== 'completed' || !utcTimestamp(value.created_at_utc) || !record(value.report)) throw new CsvPipelineContractError();
+  const report = value.report;
+  closed(report, ['eligible_count', 'positive_count', 'negative_count', 'prevalence', 'raw_threshold',
+    'classification_policy', 'raw', 'calibrated', 'candidate', 'auto_promoted', 'activation_required']);
+  if (!nonnegativeInt(report.eligible_count) || report.eligible_count < 1000 ||
+      !nonnegativeInt(report.positive_count) || report.positive_count < 20 ||
+      !nonnegativeInt(report.negative_count) || report.negative_count < 20 ||
+      report.eligible_count !== report.positive_count + report.negative_count ||
+      report.prevalence !== report.positive_count / report.eligible_count || report.raw_threshold !== rawThreshold ||
+      report.classification_policy !== 'raw_threshold_preserved_for_both_score_reports' ||
+      report.auto_promoted !== false || report.activation_required !== activationPolicy || !record(report.candidate)) throw new CsvPipelineContractError();
+  const candidate = report.candidate;
+  closed(candidate, ['eligible', 'reasons', 'automatic_promotion', 'activation_required']);
+  const reasons = new Set(['integrity_unverified', 'isolation_unverified', 'not_converged',
+    'nonpositive_or_nonfinite_slope', 'invalid_raw_brier', 'invalid_calibrated_brier',
+    'invalid_raw_log_loss', 'invalid_calibrated_log_loss', 'brier_acceptance_failed', 'log_loss_acceptance_failed']);
+  if (candidate.eligible !== value.candidate_eligible || !Array.isArray(candidate.reasons) ||
+      !candidate.reasons.every(reason => typeof reason === 'string' && reasons.has(reason)) ||
+      candidate.eligible !== (candidate.reasons.length === 0) ||
+      candidate.automatic_promotion !== false || candidate.activation_required !== activationPolicy) throw new CsvPipelineContractError();
+  for (const side of ['raw', 'calibrated']) {
+    const metrics = report[side];
+    if (!record(metrics)) throw new CsvPipelineContractError();
+    closed(metrics, ['brier', 'log_loss', 'average_precision', 'average_precision_undefined_reason', 'roc_auc',
+      'roc_auc_undefined_reason', 'precision', 'precision_undefined_reason', 'recall', 'recall_undefined_reason',
+      'f1', 'f1_undefined_reason', 'confusion', 'decision_threshold', 'decision_source', 'reliability_bins']);
+    if (!finiteScore(metrics.brier) || typeof metrics.log_loss !== 'number' || !Number.isFinite(metrics.log_loss) || metrics.log_loss < 0 ||
+        metrics.decision_threshold !== rawThreshold || metrics.decision_source !== 'raw_score_for_both_score_reports') throw new CsvPipelineContractError();
+    for (const name of ['average_precision', 'roc_auc', 'precision', 'recall', 'f1']) {
+      const score = metrics[name], reason = metrics[`${name}_undefined_reason`];
+      const allowedReasons = name === 'precision' ? ['no_positive_decisions'] : name === 'recall' ? ['no_positive_labels'] :
+        name === 'f1' ? ['no_positive_decisions_or_labels'] : ['single_class_partition'];
+      if (!(score === null ? typeof reason === 'string' && allowedReasons.includes(reason) : finiteScore(score) && reason === null)) throw new CsvPipelineContractError();
+    }
+    if (!record(metrics.confusion)) throw new CsvPipelineContractError();
+    const confusion = metrics.confusion;
+    closed(confusion, ['true_positive', 'false_positive', 'true_negative', 'false_negative']);
+    if (!Object.values(confusion).every(nonnegativeInt) ||
+        Number(confusion.true_positive) + Number(confusion.false_negative) !== report.positive_count ||
+        Number(confusion.true_negative) + Number(confusion.false_positive) !== report.negative_count) throw new CsvPipelineContractError();
+    if (!Array.isArray(metrics.reliability_bins) || metrics.reliability_bins.length !== 10) throw new CsvPipelineContractError();
+    let total = 0;
+    metrics.reliability_bins.forEach((bin: unknown, index: number) => {
+      if (!record(bin)) throw new CsvPipelineContractError();
+      closed(bin, ['bin_index', 'lower_inclusive', 'upper_exclusive', 'count', 'mean_predicted', 'observed_positive_rate']);
+      if (bin.bin_index !== index || bin.lower_inclusive !== index / 10 ||
+          bin.upper_exclusive !== (index === 9 ? null : (index + 1) / 10) || !nonnegativeInt(bin.count) ||
+          (bin.count === 0 ? bin.mean_predicted !== null || bin.observed_positive_rate !== null :
+            !finiteScore(bin.mean_predicted) || !finiteScore(bin.observed_positive_rate))) throw new CsvPipelineContractError();
+      total += bin.count;
+    });
+    if (total !== report.eligible_count) throw new CsvPipelineContractError();
+  }
+  const decoded = value as unknown as CalibrationEvaluation;
+  if (decoded.candidate_eligible && (decoded.report.calibrated.brier > decoded.report.raw.brier + 1e-12 ||
+      decoded.report.calibrated.log_loss > decoded.report.raw.log_loss + 1e-12)) throw new CsvPipelineContractError();
+  for (const key of ['true_positive', 'false_positive', 'true_negative', 'false_negative'] as const) {
+    if (decoded.report.raw.confusion[key] !== decoded.report.calibrated.confusion[key]) throw new CsvPipelineContractError();
+  }
+  return decoded;
+}
+
 const jobKeys = ['job_id', 'kind', 'status', 'stage', 'attempt', 'reason', 'dataset_id', 'run_id', 'counts', 'created_at', 'updated_at'];
 const countKeys = ['source_count', 'accepted_count', 'rejected_count', 'duplicate_count'];
 const reasonCodes = new Set([

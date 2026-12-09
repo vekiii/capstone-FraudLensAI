@@ -170,3 +170,49 @@ T042 remains open for the authorized calibrate/evaluate execution path and direc
 activation/rollback candidate acceptance tests. B2/T037 is independently
 unresolved. T043 must not imply calibration results until authorized aggregate
 reports exist.
+
+## T043 aggregate evaluation UI — 2026-12-09
+
+Request: [T043/T044 prompt](../../prompts/development/2026-12-09-csv-mlops-t043-t044.md).
+Added `CalibrationPanel.tsx` on the existing Data page with operator-provided
+evaluation ID lookup through the existing read-only endpoint. No report is
+requested on initial mount, no label upload or activation control is provided,
+and unavailable reports display missing-approved-label/report guidance without
+inventing metrics. Completed aggregate reports show raw/calibrated Brier, log
+loss, AP, ROC AUC, precision, recall, F1, undefined reasons, class counts and
+prevalence, confusion counts, and both ten-bin reliability tables. Empty bins
+display null means explicitly. Equal/worse losses show no measured improvement;
+rejected candidates retain reasons; eligible candidates require explicit
+operator acceptance. Raw threshold and human review authority remain visible.
+UI copy does not certify report provenance or claim fixture effectiveness.
+
+The closed decoder checks count/class/bin reconciliation, finite metric bounds,
+fixed decision policy, reason codes, null/undefined reason pairing, candidate
+status consistency, immutable receipt identity, and rejects extra fields such as
+labels or paths. Changing the evaluation ID clears stale results and invalidates
+pending responses. Network/invalid response errors are safe and retryable via
+the same form. No backend behavior changed for this unit.
+
+Environment: Node v24.21.0, npm 11.19.0; locked React 18.3.1, Vitest 5.1.0,
+TypeScript 7.0.2 and Vite 8.3.8. No dependency changes or installs.
+
+```powershell
+# workdir: web
+npm.cmd test -- --run tests/csv-pipeline-calibration.test.tsx
+# Intended RED: 9 failures explicitly at missing CalibrationPanel behavior;
+# test collection and invented fixtures loaded successfully.
+# GREEN after implementation and additional stale/loading/network/path cases:
+# 13 passed.
+npm.cmd test -- --run
+# Final full web suite: 325 passed across 23 files.
+npm.cmd run build
+# Typecheck and production build passed. Existing Three.js >500 kB chunk advisory.
+```
+
+The initial `npm` invocation was blocked by PowerShell script policy; using
+`npm.cmd` resolved it without changing policy. Typecheck initially caught a
+zero-argument fetch mock tuple assertion, fixed by typing the request input.
+Tests use invented aggregate responses only. No actual labels/artifacts were
+opened. T043 is complete within its fixture UI scope. Real-browser/human review
+and an authorized populated report remain unverified; T042 remains open for
+operator execution. T044 readiness and fixture verification follow separately.

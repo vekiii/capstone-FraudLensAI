@@ -1,4 +1,5 @@
 import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, decodeReleaseReadiness, decodePredictionLineage, decodePredictionReplay, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage, type ReleaseReadiness, type PredictionLineage, type PredictionReplay } from './contracts';
+import { decodeCalibrationEvaluation, type CalibrationEvaluation } from './contracts';
 
 const API = '/api/csv-pipeline/v1';
 const CLIENT_HEADER = 'csv-ui-v1';
@@ -152,4 +153,11 @@ export async function getPredictionLineage(predictionRunId: string): Promise<Pre
 }
 export async function getPredictionReplay(predictionRunId: string): Promise<PredictionReplay> {
   return decodePredictionReplay(await request(`/prediction-runs/${encodeURIComponent(predictionRunId)}/replay`));
+}
+
+export async function getCalibrationEvaluation(evaluationId: string): Promise<CalibrationEvaluation> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(evaluationId)) throw new CsvPipelineApiError('invalid_request');
+  const value = decodeCalibrationEvaluation(await request(`/evaluations/${encodeURIComponent(evaluationId)}`));
+  if (value.evaluation_id !== evaluationId) throw new CsvPipelineApiError('invalid_response');
+  return value;
 }

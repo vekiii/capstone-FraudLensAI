@@ -1,3 +1,17 @@
+## Feature 008 US4 T043 progress — 2026-12-09
+
+T043 aggregate evaluation UI is implemented on Data. Its closed decoder and
+read-only report lookup show raw/calibrated metrics, counts, undefined/empty
+bins, rejected/no-improvement/unavailable states and the fixed raw review rule.
+Intended RED: nine missing-panel failures; GREEN: 13 focused tests and 325 web
+tests; typecheck/build passed. Tests use invented aggregate responses only.
+Browser/human review and authorized populated reports remain unverified. No real
+labels, original model, calibration or evaluation were accessed or performed.
+See [M4 evidence](evidence/tasks/csv-mlops-m4-calibration.md).
+
+**Next step:** execute T044 fixture leakage/algorithm checks and record current
+T037/B2 and T042 blockers; actual execution needs approved inputs/authorization.
+
 ## Feature 008 US4 T039–T042 progress — 2026-12-09
 
 T039–T041 are complete. T042 is partially implemented and remains open: additive
