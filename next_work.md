@@ -1,3 +1,25 @@
+## Feature 008 US5 T045–T046 complete — 2026-12-09
+
+T045 intended RED is committed as ac5bd83. T046 implements frozen linear-decile,
+constant/category/score bins, base-2 Jensen-Shannon distance, separate missing/
+unknown/rejection rates, strict warning/sample/version gates and explicit
+immutable approved reference/report storage with foreign keys and verified
+content-addressed blobs. Profiles/reports pin the policy and semantic digests;
+missing labels always return unavailable performance, never accuracy or a model
+degradation conclusion. Source selection excludes warm-up/ineligible records.
+
+Final verification: **307 CSV fixture regression tests passed**, including all
+52 monitoring cases; Ruff and diff checks passed. Identical invented inputs have
+distance0/no warning; shifted constants have distance1/warning. Original-model
+lane was explicitly excluded and remains unverified. No model or label files
+were loaded, no application DB migration was manually executed, and no dependency
+was added. Human/browser review and actual score-source positive checks remain
+unverified. See [M5 evidence](evidence/tasks/csv-mlops-m5-monitoring.md).
+
+**Next step:** T047 intended-RED monitoring/operations HTTP, failure and redaction
+tests, then bounded worker/routes/logging integration. T037/B2/T042/T044 remain
+open; their actual calibration/model gates were not bypassed.
+
 ## Feature 008 US5 T045 intended RED — 2026-12-09
 
 T045 has 38 intended failing acceptance cases for frozen drift bins, base-2

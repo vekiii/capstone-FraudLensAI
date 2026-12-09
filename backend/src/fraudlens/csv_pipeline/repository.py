@@ -1339,6 +1339,190 @@ class CsvPipelineRepository:
             ).fetchone()
         return None if row is None else dict(row)
 
+    def _monitoring_source(self, connection: sqlite3.Connection, preparation_id: str,
+                           prediction_run_id: str | None = None) -> dict[str, object]:
+        """Read only committed eligible feature rows and optional frozen scores."""
+        prep = connection.execute(
+            'SELECT p.*,d.schema_version,d.cleaning_version,d.source_count,d.source_digest '
+            'FROM preparation_runs p JOIN datasets d ON d.id=p.dataset_id WHERE p.id=?',
+            (preparation_id,),
+        ).fetchone()
+        if prep is None or prep['status'] not in {'complete', 'incomplete'}:
+            raise RepositoryError('monitoring preparation source is not published')
+        features = connection.execute(
+            'SELECT event_id,feature_version,feature_json FROM feature_records '
+            'WHERE preparation_id=? AND is_scoreable=1 AND warmup=0 '
+            'ORDER BY occurred_at_utc,record_number', (preparation_id,),
+        ).fetchall()
+        if len(features) != prep['scoreable_count']:
+            raise RepositoryError('monitoring source count is inconsistent')
+        feature_versions = {row['feature_version'] for row in features}
+        if len(feature_versions) > 1:
+            raise RepositoryError('monitoring source mixes feature versions')
+        if not feature_versions:
+            version = connection.execute(
+                'SELECT feature_version FROM feature_records WHERE preparation_id=? LIMIT 1',
+                (preparation_id,),
+            ).fetchone()
+            from fraudlens.data.features import FEATURE_VERSION
+
+            feature_versions = {FEATURE_VERSION if version is None else version['feature_version']}
+        versions = {
+            'schema_version': prep['schema_version'], 'cleaning_version': prep['cleaning_version'],
+            'feature_version': next(iter(feature_versions)), 'model_id': None, 'model_sha256': None,
+            'calibration_id': None, 'calibration_sha256': None,
+        }
+        values = [json.loads(row['feature_json']) for row in features]
+        digest = prep['feature_digest']
+        if prediction_run_id is not None:
+            prediction = connection.execute(
+                'SELECT * FROM prediction_runs WHERE id=? AND preparation_id=? AND status=\'succeeded\'',
+                (prediction_run_id, preparation_id),
+            ).fetchone()
+            if prediction is None or prediction['semantic_digest'] is None:
+                raise RepositoryError('monitoring prediction source is not published')
+            release = self.get_release(prediction['release_id'])
+            if (release is None or release['model_sha256'] != prediction['model_sha256']
+                    or release['manifest_sha256'] != prediction['manifest_sha256']
+                    or release['model_id'] != prediction['model_id']):
+                raise RepositoryError('monitoring prediction release is unresolved')
+            from fraudlens.scoring.model_scorer import MANIFEST_SHA256, MODEL_SHA256
+
+            if (prediction['model_sha256'] != MODEL_SHA256 or prediction['manifest_sha256'] != MANIFEST_SHA256
+                    or release['model_blob_digest'] != MODEL_SHA256
+                    or release['manifest_blob_digest'] != MANIFEST_SHA256):
+                raise RepositoryError('monitoring score source is not the approved base detector')
+            self.blob_store.verify(release['model_blob_digest'])
+            self.blob_store.verify(release['manifest_blob_digest'])
+            self.blob_store.verify(prediction['predictions_blob_digest'])
+            scores = connection.execute(
+                'SELECT event_id,raw_score,calibrated_score,calibration_id FROM predictions '
+                'WHERE prediction_run_id=?', (prediction_run_id,),
+            ).fetchall()
+            by_id = {score['event_id']: score for score in scores}
+            if len(by_id) != len(values) or len(scores) != prediction['prediction_count']:
+                raise RepositoryError('monitoring scores do not match the eligible feature source')
+            versions['model_id'], versions['model_sha256'] = prediction['model_id'], prediction['model_sha256']
+            calibration_id = prediction['calibration_artifact_id']
+            if calibration_id:
+                calibrator = self.get_calibrator_artifact(calibration_id)
+                if calibrator is None:
+                    raise RepositoryError('monitoring calibrator source is unresolved')
+                self.blob_store.verify(calibrator['blob_digest'])
+                self.blob_store.verify(calibrator['manifest_blob_digest'])
+                versions['calibration_id'] = calibration_id
+                versions['calibration_sha256'] = calibrator['artifact_sha256']
+            for feature, value in zip(features, values, strict=True):
+                score = by_id.get(feature['event_id'])
+                if score is None or score['calibration_id'] != calibration_id:
+                    raise RepositoryError('monitoring score snapshot is inconsistent')
+                value['raw_score'] = score['raw_score']
+                if calibration_id is not None:
+                    value['calibrated_score'] = score['calibrated_score']
+            digest = prediction['semantic_digest']
+        return {'rows': values, 'versions': versions, 'source_digest': digest,
+                'source_count': prep['source_count'], 'rejected_count': prep['rejected_count'],
+                'status': prep['status']}
+
+    def register_monitoring_reference(self, *, reference_id: UUID | str,
+                                      preparation_id: UUID | str,
+                                      vocabularies: dict[str, list[str]], approval_ref: str,
+                                      prediction_run_id: UUID | str | None = None) -> dict[str, object]:
+        """Explicitly approve and freeze a sufficient, clean, completed baseline."""
+        self._require_initialized()
+        from fraudlens.csv_pipeline.monitoring import build_reference_profile, canonical_json
+
+        identifier, preparation = str(UUID(str(reference_id))), str(UUID(str(preparation_id)))
+        prediction = None if prediction_run_id is None else str(UUID(str(prediction_run_id)))
+        if not isinstance(approval_ref, str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', approval_ref):
+            raise ValueError('explicit operator approval receipt is required')
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if connection.execute('SELECT 1 FROM monitoring_references WHERE id=?', (identifier,)).fetchone():
+                raise RepositoryError('monitoring reference identity is immutable')
+            source = self._monitoring_source(connection, preparation, prediction)
+            if source['status'] != 'complete' or source['rejected_count'] or len(source['rows']) < 1000:
+                raise RepositoryError('reference requires a completed clean source with 1000 eligible records')
+            profile = build_reference_profile(
+                source['rows'], versions=source['versions'], vocabularies=vocabularies,
+                source_digest=source['source_digest'], source_count=source['source_count'], rejected_count=0,
+            )
+            blob = self.blob_store.put(canonical_json(profile).encode('ascii'))
+            connection.execute(
+                'INSERT INTO monitoring_references '
+                '(id,preparation_id,prediction_run_id,approval_ref,profile_digest,blob_digest,created_at_utc) '
+                'VALUES (?,?,?,?,?,?,?)',
+                (identifier, preparation, prediction, approval_ref, profile['profile_digest'], blob.digest, now),
+            )
+            connection.commit()
+        return self.get_monitoring_reference(identifier)
+
+    def get_monitoring_reference(self, reference_id: UUID | str) -> dict[str, object] | None:
+        self._require_initialized()
+        from fraudlens.csv_pipeline.monitoring import document_digest
+
+        with self.connection() as connection:
+            row = connection.execute('SELECT * FROM monitoring_references WHERE id=?',
+                                     (str(UUID(str(reference_id))),)).fetchone()
+        if row is None:
+            return None
+        profile = json.loads(self.blob_store.read(row['blob_digest']))
+        digest = document_digest({key: value for key, value in profile.items() if key != 'profile_digest'})
+        if digest != row['profile_digest'] or profile['profile_digest'] != digest:
+            raise RepositoryError('monitoring profile semantic integrity failed')
+        return {**dict(row), 'profile': profile}
+
+    def create_monitoring_report(self, *, report_id: UUID | str,
+                                 target_preparation_id: UUID | str,
+                                 reference_id: UUID | str | None,
+                                 target_prediction_run_id: UUID | str | None = None) -> dict[str, object]:
+        """Publish a complete immutable aggregate report against an explicit baseline."""
+        self._require_initialized()
+        from fraudlens.csv_pipeline.monitoring import canonical_json, compare_reference
+
+        identifier = str(UUID(str(report_id)))
+        preparation = str(UUID(str(target_preparation_id)))
+        prediction = None if target_prediction_run_id is None else str(UUID(str(target_prediction_run_id)))
+        requested = None if reference_id is None else str(UUID(str(reference_id)))
+        reference = None if requested is None else self.get_monitoring_reference(requested)
+        now = _utc_text(datetime.now(timezone.utc))
+        with self.connection() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            if connection.execute('SELECT 1 FROM monitoring_reports WHERE id=?', (identifier,)).fetchone():
+                raise RepositoryError('monitoring report identity is immutable')
+            source = self._monitoring_source(connection, preparation, prediction)
+            report = compare_reference(
+                None if reference is None else reference['profile'], source['rows'],
+                versions=source['versions'], source_digest=source['source_digest'],
+                source_count=source['source_count'], rejected_count=source['rejected_count'],
+            )
+            blob = self.blob_store.put(canonical_json(report).encode('ascii'))
+            connection.execute(
+                'INSERT INTO monitoring_reports '
+                '(id,reference_id,requested_reference_id,preparation_id,prediction_run_id,status,reason,'
+                'semantic_digest,blob_digest,created_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                (identifier, None if reference is None else requested, requested, preparation, prediction,
+                 report['status'], report['reason'], report['semantic_digest'], blob.digest, now),
+            )
+            connection.commit()
+        return self.get_monitoring_report(identifier)
+
+    def get_monitoring_report(self, report_id: UUID | str) -> dict[str, object] | None:
+        self._require_initialized()
+        from fraudlens.csv_pipeline.monitoring import document_digest
+
+        with self.connection() as connection:
+            row = connection.execute('SELECT * FROM monitoring_reports WHERE id=?',
+                                     (str(UUID(str(report_id))),)).fetchone()
+        if row is None:
+            return None
+        report = json.loads(self.blob_store.read(row['blob_digest']))
+        digest = document_digest({key: value for key, value in report.items() if key != 'semantic_digest'})
+        if digest != row['semantic_digest'] or report['semantic_digest'] != digest:
+            raise RepositoryError('monitoring report semantic integrity failed')
+        return {**dict(row), 'report': report}
+
     def get_prediction_semantic_snapshot(
         self, prediction_run_id: UUID | str
     ) -> dict[str, object] | None:

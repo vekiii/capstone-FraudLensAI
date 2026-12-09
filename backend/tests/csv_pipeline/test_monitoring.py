@@ -169,6 +169,65 @@ def test_score_bins_and_model_calibrator_identity_are_frozen():
         assert compare(ref, values, changed)['reason'] == 'version_mismatch'
 
 
+def test_data_only_baseline_ignores_uncompared_model_identity():
+    version = {**VERSIONS, 'model_id': 'invented-model', 'model_sha256': '1' * 64}
+    values = [{**item, 'raw_score': 0.5} for item in rows()]
+    result = compare(reference(), values, version)
+    assert result['status'] == 'complete' and result['warning'] is False
+    assert 'raw_score' not in result['fields']
+
+
+def test_all_missing_field_has_null_distance_with_reason_not_false_zero():
+    values = rows()
+    for item in values:
+        item['receiver_in_count_24h'] = None
+    result = compare(reference(), values)
+    field = result['fields']['receiver_in_count_24h']
+    assert field['distance'] is None and field['reason'] == 'no_observed_values'
+    assert field['warning'] is None
+    assert result['rates']['receiver_in_count_24h.missing']['warning'] is True
+
+
+def test_tampered_profile_is_rejected_before_distribution_comparison():
+    ref = reference()
+    ref['fields']['sender_out_count_24h']['counts'][0] = 1
+    with pytest.raises(ValueError, match='digest mismatch'):
+        compare(ref)
+
+
+@pytest.mark.parametrize('field', ['sender_paid_count_same_currency_24h', 'receiver_received_count_same_currency_24h'])
+def test_all_history_count_features_require_nonnegative_integers(field):
+    values = rows()
+    values[0][field] = 0.5
+    with pytest.raises(ValueError, match='integer'):
+        reference(values)
+
+
+@pytest.mark.parametrize('field,value', [('sender_paid_sum_same_currency_24h', 2.5),
+    ('receiver_received_sum_same_currency_24h', '2e3'), ('current_amount_paid_log1p', '2.5')])
+def test_feature_scalar_representation_is_preserved(field, value):
+    values = rows()
+    values[0][field] = value
+    with pytest.raises(ValueError):
+        reference(values)
+
+
+def test_profile_and_report_pin_the_frozen_policy_digest():
+    profile = reference()
+    report = compare(profile)
+    assert len(profile['policy_digest']) == 64
+    assert profile['policy_digest'] == report['policy_digest']
+
+
+@pytest.mark.parametrize('value', ['', None, 'C:/private/approval.txt'])
+def test_storage_rejects_missing_or_path_approval_receipts(tmp_path, value):
+    repo = repo_api(tmp_path)
+    prep = seed_preparation(repo)
+    with pytest.raises(ValueError):
+        repo.register_monitoring_reference(reference_id=str(uuid4()), preparation_id=prep,
+            vocabularies=VOCABULARIES, approval_ref=value)
+
+
 def test_profile_digest_is_deterministic_and_changes_for_content_or_configuration():
     ref = reference()
     assert ref == reference(list(reversed(rows())))
@@ -193,7 +252,7 @@ def test_labels_and_unknown_input_fields_never_enter_profile_or_report():
     assert 'event_id' not in text and 'accuracy' not in text
 
 
-def seed_preparation(repo, *, count=1000, value=2, status='complete', rejected=0):
+def seed_preparation(repo, *, count=1000, value=2, status='complete', rejected=0, cleaning='clean-v1'):
     dataset_id, prep_id = str(uuid4()), str(uuid4())
     stamp = '2024-01-03T00:00:00Z'
     blob = repo.blob_store.put(f'invented-{prep_id}'.encode())
@@ -201,7 +260,7 @@ def seed_preparation(repo, *, count=1000, value=2, status='complete', rejected=0
         connection.execute('INSERT INTO source_blobs VALUES (?,?,?,?)',
             (blob.digest, blob.size_bytes, blob.relative_path, stamp))
         connection.execute('INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            (dataset_id, blob.digest, 'csv-transactions-v1', 'clean-v1', '2'*64, '3'*64,
+            (dataset_id, blob.digest, 'csv-transactions-v1', cleaning, '2'*64, '3'*64,
              '4'*64, count+rejected, count, rejected, 0, 0, stamp))
         connection.execute('INSERT INTO preparation_runs '
             '(id,dataset_id,coverage_start_utc,coverage_end_utc,continuous,synthetic,status,scoring_eligible,'
@@ -287,3 +346,45 @@ def test_failed_report_commit_and_tampered_blob_never_publish_valid_results(tmp_
     repo.blob_store.path_for(ref['blob_digest']).write_bytes(b'tampered')
     with pytest.raises(OSError):
         repo.get_monitoring_reference(identifier)
+
+
+def test_stored_small_missing_and_version_mismatch_reports_preserve_reasons(tmp_path):
+    repo = repo_api(tmp_path)
+    prep = seed_preparation(repo)
+    identifier = str(uuid4())
+    repo.register_monitoring_reference(reference_id=identifier, preparation_id=prep,
+        vocabularies=VOCABULARIES, approval_ref='invented-receipt')
+    small = seed_preparation(repo, count=999)
+    result = repo.create_monitoring_report(report_id=str(uuid4()), target_preparation_id=small,
+        reference_id=identifier)
+    assert result['report']['reason'] == 'insufficient_sample'
+    assert result['report']['fields'] is None
+    unknown = str(uuid4())
+    result = repo.create_monitoring_report(report_id=str(uuid4()), target_preparation_id=prep,
+        reference_id=unknown)
+    assert result['reference_id'] is None and result['requested_reference_id'] == unknown
+    assert result['report']['reason'] == 'reference_missing'
+    incompatible = seed_preparation(repo, cleaning='clean-v2')
+    result = repo.create_monitoring_report(report_id=str(uuid4()), target_preparation_id=incompatible,
+        reference_id=identifier)
+    assert result['report']['reason'] == 'version_mismatch'
+    assert result['report']['warning'] is None
+
+
+def test_duplicate_report_id_foreign_keys_and_blob_integrity_are_enforced(tmp_path):
+    repo = repo_api(tmp_path)
+    prep = seed_preparation(repo)
+    identifier, report_id = str(uuid4()), str(uuid4())
+    repo.register_monitoring_reference(reference_id=identifier, preparation_id=prep,
+        vocabularies=VOCABULARIES, approval_ref='invented-receipt')
+    receipt = repo.create_monitoring_report(report_id=report_id, target_preparation_id=prep,
+        reference_id=identifier)
+    with pytest.raises(RepositoryError, match='immutable'):
+        repo.create_monitoring_report(report_id=report_id, target_preparation_id=prep, reference_id=None)
+    with repo.connection() as connection:
+        assert connection.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+        assert connection.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+        assert connection.execute('PRAGMA foreign_key_check').fetchall() == []
+    repo.blob_store.path_for(receipt['blob_digest']).write_bytes(b'tampered-report')
+    with pytest.raises(OSError):
+        repo.get_monitoring_report(report_id)
