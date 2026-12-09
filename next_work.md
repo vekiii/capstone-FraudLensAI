@@ -1,3 +1,11 @@
+## Feature 008 Phase 4 M2 inference checks — 2026-12-09
+
+T028 now has a dedicated required actual-artifact test at [test_actual_model.py](backend/tests/csv_pipeline/test_actual_model.py). It checks the pinned selected model, frozen feature mapping, exact per-row/batch matrix parity, and native-score tolerance on the clean 48-hour synthetic fixture. The explicit lane was run and failed with the intended missing original model/manifest blocker; it does not skip. Python 3.14.10 and LightGBM 4.7.0 match the configured runtime pins, but no original model was loaded and no actual parity was measured. T021/B1 and T028 remain open.
+
+T029 model-free regressions passed: 233 backend CSV/IBM scorer/temporal/scoring-boundary/risk API tests and 307 web tests. Web tests are jsdom-only. No interactive browser runtime or app process was available; the backend `GET /releases` prerequisite remains absent, so real preparation/raw-score/blocked browser flows were not verified. No labels or calibration/evaluation data were accessed. Details: [M2 inference evidence](evidence/tasks/csv-mlops-m2-inference.md) and [request](prompts/development/2026-12-09-csv-mlops-m2-actual-inference.md).
+
+**One concrete next step:** obtain the custodian-approved model/manifest receipt matching the original pins, complete T021, then rerun the required actual-model lane; separately enable a real browser run once release discovery is available.
+
 ## Feature 008 CSV page fresh-open reset — 2026-12-09
 
 The user clarified that both failed and successful prior jobs should reset on reload. `QualityPanel` now starts with no restored job and clears the legacy `localStorage` pointer on mount. Upload results and retries still work for the active page session, but job IDs are not persisted, so reopening `/data` starts at “Choose a CSV file.” The user's `clean.csv` report remains valid: 3 accepted, 0 rejected, 0 duplicates. See [reset evidence](evidence/tasks/csv-quality-failed-reload-reset.md) and [request](prompts/development/2026-12-09-csv-quality-failed-reload-reset.md).
