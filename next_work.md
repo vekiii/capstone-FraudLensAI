@@ -1,14 +1,13 @@
-Feature 008 T032 is implemented and verified. Path-free lineage and replay
-receipts resolve immutable prediction snapshots, registered model/release
-references, activation history, and calibrator candidates. Read-only lineage
-and replay HTTP routes and the `reproduce` CLI verify canonical semantic
-digests and content-addressed blobs. T030/T031/T032 are complete. The
-model-free CSV pipeline suite passed 200 tests; the required original-model
-lane remains blocked by the missing approved bundle and provenance receipt.
-Details: [M3 lineage evidence](evidence/tasks/csv-mlops-m3-lineage.md).
+Feature 008 T030-T033 are complete. T032 provides path-free lineage/replay
+receipts and a local reproduce command; the model-free CSV pipeline suite
+passed 200 tests. T033's three lineage UI tests show intended RED because the
+T034 panel is not yet implemented, and web typecheck passes. The approved
+original model/manifest and provenance receipt remain unavailable, so actual
+model parity is unverified. Details: [M3 lineage evidence]
+(evidence/tasks/csv-mlops-m3-lineage.md).
 
-**One concrete next step:** execute T033 lineage/release/replay UI tests, then
-implement T034 against the safe lineage receipt.
+**One concrete next step:** implement T034's lineage panel and API decoding to
+turn the three T033 tests green.
 
 At T030's intended-RED baseline, the lineage suite reported nine missing
 behavior failures and two existing integrity/fencing passes. T031 and T032 now

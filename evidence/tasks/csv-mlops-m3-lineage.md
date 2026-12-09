@@ -154,3 +154,25 @@ T035 crash/restart checks, and T036 operator documentation remain open.
 
 **Next step:** write the T033 lineage/release-status/replay result UI tests,
 then implement T034 against the frozen path-free receipt shapes.
+
+## T033 lineage UI intended-RED tests — 2026-12-09
+
+Added `web/tests/csv-pipeline-lineage.test.tsx` with synthetic-only response
+fixtures. The cases require distinct wording for synthetic fixture verification
+versus actual-model parity, display the immutable release and replay digest,
+and expose missing release/calibration references. The panel is intentionally
+loaded dynamically so its current absence is reported as an explicit missing
+T034 behavior assertion rather than a test collection/import failure.
+
+```powershell
+npm.cmd --prefix web run test -- --run tests/csv-pipeline-lineage.test.tsx
+# intended RED: 3 failed because LineagePanel is not implemented (T034)
+npm.cmd --prefix web run typecheck
+# passed
+```
+
+No frontend production files changed. Synthetic test receipts do not verify
+the original model. T033 is complete as a test-first task; all three UI tests
+remain RED until T034. **Next step:** implement `LineagePanel` and its API
+decoders/integration against these receipt fields without exposing paths or
+claiming original-model parity.
