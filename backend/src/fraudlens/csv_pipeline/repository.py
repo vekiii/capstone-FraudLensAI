@@ -843,6 +843,19 @@ class CsvPipelineRepository:
             ).fetchone()
         return None if row is None else dict(row)
 
+    def list_releases(self) -> tuple[dict[str, object], ...]:
+        """Return registry metadata for safe API projection; never include paths."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                'SELECT r.release_id,r.status,r.created_at_utc,m.model_id,m.model_sha256,'
+                'm.manifest_sha256,m.model_blob_digest,m.manifest_blob_digest,m.artifact_key,'
+                'm.source_sha256,m.protocol_sha256,m.feature_version,m.feature_order_json,'
+                'm.threshold,m.runtime_json FROM model_releases r '
+                'JOIN registered_models m ON m.model_id=r.model_id '
+                'ORDER BY r.created_at_utc DESC,r.release_id'
+            ).fetchall()
+        return tuple(dict(row) for row in rows)
+
     def activate_release(self, release_id: str, *, expected_revision: int) -> int:
         now = _utc_text(datetime.now(timezone.utc))
         with self.connection() as connection:
@@ -866,8 +879,14 @@ class CsvPipelineRepository:
 
     def get_active_release(self) -> dict[str, object] | None:
         with self.connection() as connection:
-            row = connection.execute('SELECT a.revision,a.updated_at_utc,r.* FROM active_csv_release a '
-                'JOIN model_releases r ON r.release_id=a.release_id WHERE a.singleton=1').fetchone()
+            row = connection.execute(
+                'SELECT a.revision,a.updated_at_utc,r.release_id,r.status,r.created_at_utc,'
+                'm.model_id,m.model_sha256,m.manifest_sha256,m.model_blob_digest,'
+                'm.manifest_blob_digest,m.artifact_key,m.source_sha256,m.protocol_sha256,'
+                'm.feature_version,m.feature_order_json,m.threshold,m.runtime_json '
+                'FROM active_csv_release a JOIN model_releases r ON r.release_id=a.release_id '
+                'JOIN registered_models m ON m.model_id=r.model_id WHERE a.singleton=1'
+            ).fetchone()
         return None if row is None else dict(row)
 
     def submit_prediction(self, preparation_id: UUID | str, *, release_id: str,

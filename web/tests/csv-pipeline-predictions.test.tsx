@@ -81,6 +81,25 @@ describe('CSV preparation and prediction UI (T026 RED)', () => {
     expect(node.textContent).not.toContain('0.70');
   });
 
+  it('discovers missing active release and keeps raw-score requests blocked', async () => {
+    const unavailable = { releases: [], active_csv_release_id: null, model_ready: false,
+      integrity_status: 'no_active_release', reason: 'NO_ACTIVE_RELEASE' };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/releases')) return jsonResponse(unavailable);
+      if (url.includes('/features')) return jsonResponse({ items: [], total: 1, offset: 0, limit: 100 });
+      if (url.endsWith(`/runs/${run.run_id}`)) return jsonResponse(run);
+      return jsonResponse({ items: [], total: 0, offset: 0, limit: 100 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const node = render({ datasetId: null, runId: run.run_id });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(node.textContent).toContain('No approved model release is active');
+    expect([...node.querySelectorAll('button')].some((button) => button.textContent?.includes('Request raw model scores'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/runs/') && String(url).endsWith('/predictions'))).toBe(false);
+  });
+
   it('displays raw-only scores, immutable release identity and human-review wording', async () => {
     expect(decodePredictionPage({ items: [prediction], total: 1, offset: 0, limit: 100 })).toMatchObject({ total: 1 });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/prediction-runs/')

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { createPreparation, getCsvJob, getFeaturePage, getPreparation, getPredictions, requestPredictions, CsvPipelineApiError } from './api';
-import type { FeatureRecordPage, PredictionPage, PreparationRun } from './contracts';
+import { createPreparation, getCsvJob, getFeaturePage, getPreparation, getPredictions, getReleaseReadiness, requestPredictions, CsvPipelineApiError } from './api';
+import type { FeatureRecordPage, PredictionPage, PreparationRun, ReleaseReadiness } from './contracts';
 
 type Props = { datasetId: string | null; releaseId?: string | null; runId?: string | null; predictionRunId?: string | null; qualityRejectedCount?: number };
 const MAX_SOURCE_ROWS = 100_000;
@@ -15,6 +15,8 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   const [run, setRun] = useState<PreparationRun | null>(null);
   const [features, setFeatures] = useState<FeatureRecordPage | null>(null);
   const [predictions, setPredictions] = useState<PredictionPage | null>(null);
+  const [releaseReadiness, setReleaseReadiness] = useState<ReleaseReadiness | null>(null);
+  const [releaseCheckComplete, setReleaseCheckComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -35,13 +37,26 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
       } else if (!value.scoring_eligible) {
         setPredictions(null);
       }
+      if (value.scoring_eligible && value.counts.scoreable_count > 0 && !releaseId && !predictionRunId) {
+        setReleaseReadiness(null);
+        setReleaseCheckComplete(false);
+        try {
+          const readiness = await getReleaseReadiness();
+          if (live) setReleaseReadiness(readiness);
+        } catch (cause) {
+          if (live) setError(cause instanceof Error ? cause.message : 'Model release readiness could not be checked.');
+        } finally {
+          if (live) setReleaseCheckComplete(true);
+        }
+      }
     }).catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Preparation could not be loaded.'); });
     return () => { live = false; };
-  }, [runId, predictionRunId]);
+  }, [runId, predictionRunId, releaseId]);
 
   async function prepare() {
     if (!datasetId || !coverageStart || !coverageEnd) return;
     setBusy(true); setError(null); setRun(null); setFeatures(null); setPredictions(null);
+    setPredictionRunId(null); setReleaseReadiness(null); setReleaseCheckComplete(false);
     try {
       const receipt = await createPreparation(datasetId, { coverage_start_utc: coverageStart, coverage_end_utc: coverageEnd, continuous });
       setRunId(receipt.run_id);
@@ -49,10 +64,10 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
     finally { setBusy(false); }
   }
   async function score() {
-    if (!runId || !releaseId || !run?.scoring_eligible || run.counts.scoreable_count < 1) return;
+    if (!runId || !effectiveReleaseId || !run?.scoring_eligible || run.counts.scoreable_count < 1) return;
     setBusy(true); setError(null);
     try {
-      const receipt = await requestPredictions(runId, releaseId);
+      const receipt = await requestPredictions(runId, effectiveReleaseId);
       for (let attempt = 0; attempt < 120; attempt += 1) {
         const job = await getCsvJob(receipt.job_id);
         if (job.status === 'succeeded') { setPredictionRunId(receipt.prediction_run_id); return; }
@@ -82,6 +97,18 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   }
 
   const ineligible = Boolean(run && (!run.scoring_eligible || run.counts.rejected_count > 0 || !run.coverage.continuous || run.counts.accepted_count === 0));
+  const effectiveReleaseId = releaseId ?? (releaseReadiness?.model_ready ? releaseReadiness.active_csv_release_id : null);
+  const releaseBlockMessage = releaseReadiness?.integrity_status === 'unapproved'
+    ? 'The active release does not match the approved model pins. No scores were requested.'
+    : releaseReadiness?.integrity_status === 'artifact_unavailable'
+      ? 'The approved model artifact failed its integrity check. No scores were requested.'
+      : releaseReadiness?.integrity_status === 'runtime_unavailable'
+        ? 'The pinned model runtime is unavailable. No scores were requested.'
+        : releaseReadiness?.integrity_status === 'no_active_release'
+          ? 'No approved model release is active. No scores were requested.'
+          : releaseCheckComplete && !releaseReadiness
+            ? 'Approved model readiness could not be verified. No scores were requested.'
+            : 'Checking approved model release readiness.';
   return <section className="section-block csv-prediction-panel" aria-labelledby="csv-prediction-title">
     <h2 id="csv-prediction-title">Preparation and batch scoring</h2>
     <p>Declare the complete observation coverage. Timestamp gaps cannot establish whether transactions are missing; this declaration is your coverage assertion.</p>
@@ -100,8 +127,8 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
       {run.counts.scoreable_count === 0 && <p>0 predictions during warm-up. The first 24 hours are retained for inspection and are not scored.</p>}
       {features && <><h4>Prepared source records</h4><div className="table-scroll"><table><caption>Prepared source records</caption><thead><tr><th scope="col">Source row</th><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Feature status</th><th scope="col">Feature values</th></tr></thead><tbody>{features.items.map((item) => <tr key={`${item.record_number}-${item.event_id}`}><th scope="row">{item.record_number}</th><td>{item.event_id}</td><td>{item.occurred_at_utc}</td><td>{item.warmup ? 'Warm-up; no prediction' : item.is_scoreable ? 'Scoreable feature' : 'Not scoreable'}</td><td><details><summary>View 11 features</summary><dl>{Object.entries(item.features).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl></details></td></tr>)}</tbody></table></div><nav aria-label="Prepared record pages"><button type="button" disabled={busy || features.offset === 0} onClick={() => void pageFeatures(Math.max(0, features.offset - features.limit))}>Previous records</button><span>{features.total ? features.offset + 1 : 0}–{Math.min(features.offset + features.items.length, features.total)} of {features.total}</span><button type="button" disabled={busy || features.offset + features.limit >= features.total} onClick={() => void pageFeatures(features.offset + features.limit)}>Next records</button></nav></>}
       {ineligible && <p>Preparation is incomplete; scoring is blocked. Rows and feature records remain available for inspection.</p>}
-      {!releaseId && !ineligible && run.counts.scoreable_count > 0 && <p>The approved model release is unavailable. No prediction request has been sent; no scores are shown.</p>}
-      {releaseId && !ineligible && run.counts.scoreable_count > 0 && <button type="button" onClick={() => void score()} disabled={busy}>Request raw model scores</button>}
+      {!effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <p>{releaseBlockMessage}</p>}
+      {effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <button type="button" onClick={() => void score()} disabled={busy}>Request raw model scores</button>}
     </div>}
     {predictions && <div><h3>Predictions</h3><p>Immutable release: {predictions.items[0]?.release_id ?? releaseId}; release identity is snapshotted for this run.</p>
       <p>Raw score only. Calibration unavailable; calibrated score is not provided. A score at or above the pinned raw threshold is recommended for analyst review. A human analyst makes the final decision.</p>

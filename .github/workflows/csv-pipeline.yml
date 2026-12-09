@@ -46,7 +46,10 @@ jobs:
         run: uv run --locked python -m ruff check backend/src/fraudlens/csv_pipeline backend/src/fraudlens/main.py backend/tests/csv_pipeline
 
       - name: Test bounded CSV pipeline fixtures
-        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q --ignore=backend/tests/csv_pipeline/test_actual_model.py
+
+      - name: Report actual-model verification separately
+        run: echo "The required original-artifact test_actual_model.py lane is excluded from fixture CI and remains unverified here."
 
       - name: Install locked frontend dependencies
         run: npm ci --prefix web

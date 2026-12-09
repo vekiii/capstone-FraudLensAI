@@ -87,3 +87,12 @@ the ignored repository data root; no dependencies or lockfiles were changed.
   blocked-model state; retain the actual browser review record.
 - No labels, calibration data, or evaluation data were accessed. No model was
   trained or loaded during this blocked run.
+
+## T027 release-discovery follow-up
+
+The former `GET /releases` blocker was addressed in the subsequent release
+readiness implementation. The route and browser decoder now report whether an
+active release matches the original pins, blob bytes, and runtime. See
+[`csv-mlops-release-readiness.md`](csv-mlops-release-readiness.md). This resolves
+the missing endpoint but does not resolve the absent original bundle or provide
+interactive browser access; T028 and T029 remain open.

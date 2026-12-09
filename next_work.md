@@ -1,3 +1,11 @@
+## Feature 008 release readiness discovery — 2026-12-09
+
+Implemented the missing read-only `GET /api/csv-pipeline/v1/releases` route and wired release readiness into `PredictionPanel`. The route returns safe path-free registry metadata, exposes readiness only when the active release matches the original independent pins, its content-addressed blobs pass streaming SHA-256 checks, and runtime metadata matches. It does not load/deserialise the native model; the worker still performs full authentication before scoring. Unavailable releases keep score requests disabled with a precise reason. T027 is complete; its task now includes the release-discovery route.
+
+The route first failed with HTTP 404 in three intended-RED tests. The API/blob subset passed 20 tests; frontend typecheck passed and focused prediction UI tests passed 6. Fixture CI now explicitly excludes `test_actual_model.py` and reports that this separate lane remains unverified. Synthetic pin tests do not verify the actual artifact. T021/B1/T028 remain blocked by the absent approved model/manifest; T029 real-browser verification remains open because this session has no interactive browser runner. See [release readiness evidence](evidence/tasks/csv-mlops-release-readiness.md) and [request](prompts/development/2026-12-09-csv-release-readiness-discovery.md).
+
+**One concrete next step:** use an available interactive browser to exercise upload → preparation → release-blocked state, then rerun raw-score flow only after the custodian-approved artifact resolves T021/T028.
+
 ## Feature 008 Phase 4 M2 inference checks — 2026-12-09
 
 T028 now has a dedicated required actual-artifact test at [test_actual_model.py](backend/tests/csv_pipeline/test_actual_model.py). It checks the pinned selected model, frozen feature mapping, exact per-row/batch matrix parity, and native-score tolerance on the clean 48-hour synthetic fixture. The explicit lane was run and failed with the intended missing original model/manifest blocker; it does not skip. Python 3.14.10 and LightGBM 4.7.0 match the configured runtime pins, but no original model was loaded and no actual parity was measured. T021/B1 and T028 remain open.

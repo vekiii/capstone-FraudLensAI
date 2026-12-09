@@ -57,6 +57,15 @@ export type CsvPrediction = {
   input_digest: string; config_digest: string; code_digest: string; environment_digest: string; synthetic_data: true;
 };
 export type PredictionPage = { items: CsvPrediction[]; total: number; offset: number; limit: number };
+export type CsvReleaseSummary = {
+  release_id: string; model_id: string; model_sha256: string; manifest_sha256: string;
+  feature_version: string; threshold: number; status: 'verified'; created_at_utc: string; active: boolean;
+};
+export type ReleaseReadiness = {
+  releases: CsvReleaseSummary[]; active_csv_release_id: string | null; model_ready: boolean;
+  integrity_status: 'no_active_release' | 'verified' | 'unapproved' | 'artifact_unavailable' | 'runtime_unavailable';
+  reason: 'NO_ACTIVE_RELEASE' | 'ACTIVE_RELEASE_UNAPPROVED' | 'APPROVED_ARTIFACT_UNAVAILABLE' | 'APPROVED_MODEL_RUNTIME_UNAVAILABLE' | null;
+};
 
 export class CsvPipelineContractError extends Error {
   constructor() { super('The CSV service returned an invalid response.'); }
@@ -160,6 +169,35 @@ export function decodePredictionPage(value: unknown): PredictionPage {
   closed(value, ['items','total','offset','limit']);
   if (!Array.isArray(value.items) || !nonnegativeInt(value.total) || !nonnegativeInt(value.offset) || !Number.isSafeInteger(value.limit) || Number(value.limit) < 1 || Number(value.limit) > 500 || value.items.length > Number(value.limit) || Number(value.offset) + value.items.length > Number(value.total)) throw new CsvPipelineContractError();
   return { items: value.items.map(decodePrediction), total: Number(value.total), offset: Number(value.offset), limit: Number(value.limit) };
+}
+
+export function decodeReleaseReadiness(value: unknown): ReleaseReadiness {
+  if (!record(value)) throw new CsvPipelineContractError();
+  closed(value, ['releases', 'active_csv_release_id', 'model_ready', 'integrity_status', 'reason']);
+  const integrityStatuses = ['no_active_release', 'verified', 'unapproved', 'artifact_unavailable', 'runtime_unavailable'];
+  const reasons = ['NO_ACTIVE_RELEASE', 'ACTIVE_RELEASE_UNAPPROVED', 'APPROVED_ARTIFACT_UNAVAILABLE', 'APPROVED_MODEL_RUNTIME_UNAVAILABLE'];
+  if (!Array.isArray(value.releases) ||
+      !(value.active_csv_release_id === null || (typeof value.active_csv_release_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.active_csv_release_id))) ||
+      typeof value.model_ready !== 'boolean' || !integrityStatuses.includes(String(value.integrity_status)) ||
+      !(value.reason === null || reasons.includes(String(value.reason)))) throw new CsvPipelineContractError();
+  const releases = value.releases.map((release): CsvReleaseSummary => {
+    if (!record(release)) throw new CsvPipelineContractError();
+    closed(release, ['release_id', 'model_id', 'model_sha256', 'manifest_sha256', 'feature_version', 'threshold', 'status', 'created_at_utc', 'active']);
+    if (typeof release.release_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(release.release_id) ||
+        typeof release.model_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(release.model_id) ||
+        !digest(release.model_sha256) || !digest(release.manifest_sha256) || typeof release.feature_version !== 'string' ||
+        typeof release.threshold !== 'number' || !Number.isFinite(release.threshold) || release.threshold < 0 || release.threshold > 1 ||
+        release.status !== 'verified' || !utcTimestamp(release.created_at_utc) || typeof release.active !== 'boolean') throw new CsvPipelineContractError();
+    return release as unknown as CsvReleaseSummary;
+  });
+  if (new Set(releases.map((release) => release.release_id)).size !== releases.length) throw new CsvPipelineContractError();
+  const active = releases.find((release) => release.active);
+  if ((value.active_csv_release_id === null && active !== undefined) ||
+      (value.active_csv_release_id !== null && (active?.release_id !== value.active_csv_release_id)) ||
+      (value.model_ready && (value.integrity_status !== 'verified' || value.reason !== null || value.active_csv_release_id === null)) ||
+      (!value.model_ready && (value.integrity_status === 'verified' || value.reason === null)) ||
+      (value.integrity_status === 'no_active_release' && value.active_csv_release_id !== null)) throw new CsvPipelineContractError();
+  return value as unknown as ReleaseReadiness;
 }
 
 const featureOrder = ['sender_out_count_24h','sender_distinct_receivers_24h','sender_paid_count_same_currency_24h','sender_paid_sum_same_currency_24h','receiver_in_count_24h','receiver_distinct_senders_24h','receiver_received_count_same_currency_24h','receiver_received_sum_same_currency_24h','current_amount_paid_log1p','current_payment_currency','current_payment_format'];

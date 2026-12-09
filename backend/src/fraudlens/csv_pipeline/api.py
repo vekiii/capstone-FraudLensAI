@@ -15,6 +15,7 @@ from fraudlens.csv_pipeline.contracts import (
     JobKind,
     PreparationRequestContract,
 )
+from fraudlens.csv_pipeline.registry import release_readiness
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
     EmptyDatasetError,
@@ -320,6 +321,20 @@ def operations(request: Request):
     with repository.connection() as connection:
         total = connection.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
     return {'queue_size': total}
+
+
+@router.get('/releases')
+def releases(request: Request):
+    """Expose path-free release metadata and trusted active-model readiness."""
+    initialized = _enabled(request)
+    if isinstance(initialized, JSONResponse):
+        return initialized
+    _, repository = initialized
+    try:
+        return release_readiness(repository)
+    except Exception as exc:
+        logger.error('CSV release readiness check failed (%s)', type(exc).__name__)
+        return _error(503, 'pipeline_unavailable', 'Model release readiness is unavailable.', True)
 
 
 @router.post('/runs/{run_id}/predictions')

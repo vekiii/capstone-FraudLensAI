@@ -9,9 +9,18 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from fraudlens.csv_pipeline.blobs import BlobStore
+from fraudlens.csv_pipeline.blobs import BlobIntegrityError, BlobStore
+from fraudlens.csv_pipeline.contracts import ReleaseReadinessContract
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository
-from fraudlens.scoring.artifacts import TrustedArtifact, read_verified_artifact
+from fraudlens.data.features import FEATURE_ORDER, FEATURE_VERSION
+from fraudlens.scoring.artifacts import (
+    LIGHTGBM_VERSION,
+    MODEL_FORMAT,
+    PYTHON_VERSION,
+    ArtifactError,
+    TrustedArtifact,
+    read_verified_artifact,
+)
 from fraudlens.scoring.model_scorer import THRESHOLD
 from fraudlens.scoring.vector_predictor import VerifiedVectorPredictor
 
@@ -24,6 +33,84 @@ class RegistryError(ValueError):
 
 class RegistryConflict(RegistryError):
     """An immutable release identity or activation revision conflicts."""
+
+
+def release_readiness(repository: CsvPipelineRepository) -> dict[str, object]:
+    """Return safe release inventory and verify the active original artifact.
+
+    This checks pinned metadata and content-addressed blobs without native model
+    deserialization. The worker repeats full runtime/artifact checks immediately
+    before scoring.
+    """
+    from fraudlens.scoring import model_scorer, vector_predictor
+
+    rows = repository.list_releases()
+    active = repository.get_active_release()
+    active_id = None if active is None else str(active['release_id'])
+    releases = [{
+        'release_id': row['release_id'],
+        'model_id': row['model_id'],
+        'model_sha256': row['model_sha256'],
+        'manifest_sha256': row['manifest_sha256'],
+        'feature_version': row['feature_version'],
+        'threshold': row['threshold'],
+        'status': row['status'],
+        'created_at_utc': row['created_at_utc'],
+        'active': row['release_id'] == active_id,
+    } for row in rows]
+    base = {
+        'releases': releases,
+        'active_csv_release_id': active_id,
+        'model_ready': False,
+        'integrity_status': 'no_active_release',
+        'reason': 'NO_ACTIVE_RELEASE',
+    }
+    if active is None:
+        return ReleaseReadinessContract.model_validate(base).model_dump(mode='json')
+
+    expected_order = json.dumps(list(FEATURE_ORDER), separators=(',', ':'))
+    expected_runtime = json.dumps(
+        {'python': PYTHON_VERSION, 'lightgbm': LIGHTGBM_VERSION},
+        sort_keys=True,
+        separators=(',', ':'),
+    )
+    if (
+        active['status'] != 'verified'
+        or active['model_id'] != f'{MODEL_FORMAT}-{model_scorer.MODEL_SHA256[:16]}'
+        or active['model_sha256'] != model_scorer.MODEL_SHA256
+        or active['manifest_sha256'] != model_scorer.MANIFEST_SHA256
+        or active['source_sha256'] != model_scorer.SOURCE_SHA256
+        or active['protocol_sha256'] != model_scorer.PROTOCOL_SHA256
+        or active['feature_version'] != FEATURE_VERSION
+        or active['feature_order_json'] != expected_order
+        or active['threshold'] != THRESHOLD
+        or active['runtime_json'] != expected_runtime
+        or active['artifact_key'] != model_scorer.MANIFEST_SHA256
+        or active['model_blob_digest'] != model_scorer.MODEL_SHA256
+        or active['manifest_blob_digest'] != model_scorer.MANIFEST_SHA256
+    ):
+        return ReleaseReadinessContract.model_validate({
+            **base, 'integrity_status': 'unapproved', 'reason': 'ACTIVE_RELEASE_UNAPPROVED'
+        }).model_dump(mode='json')
+
+    try:
+        repository.blob_store.verify(model_scorer.MODEL_SHA256)
+        repository.blob_store.verify(model_scorer.MANIFEST_SHA256)
+    except (BlobIntegrityError, ValueError):
+        return ReleaseReadinessContract.model_validate({
+            **base, 'integrity_status': 'artifact_unavailable',
+            'reason': 'APPROVED_ARTIFACT_UNAVAILABLE',
+        }).model_dump(mode='json')
+    try:
+        vector_predictor._runtime_versions()
+    except ArtifactError:
+        return ReleaseReadinessContract.model_validate({
+            **base, 'integrity_status': 'runtime_unavailable',
+            'reason': 'APPROVED_MODEL_RUNTIME_UNAVAILABLE',
+        }).model_dump(mode='json')
+    return ReleaseReadinessContract.model_validate({
+        **base, 'model_ready': True, 'integrity_status': 'verified', 'reason': None
+    }).model_dump(mode='json')
 
 
 @dataclass(frozen=True)

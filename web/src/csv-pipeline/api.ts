@@ -1,4 +1,4 @@
-import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage } from './contracts';
+import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, decodeReleaseReadiness, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage, type ReleaseReadiness } from './contracts';
 
 const API = '/api/csv-pipeline/v1';
 const CLIENT_HEADER = 'csv-ui-v1';
@@ -143,4 +143,7 @@ export async function requestPredictions(runId: string, releaseId: string, idemp
 export async function getPredictions(predictionRunId: string, offset = 0, limit = 100): Promise<PredictionPage> {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new CsvPipelineApiError('invalid_response');
   return decodePredictionPage(await request(`/prediction-runs/${encodeURIComponent(predictionRunId)}/predictions?${new URLSearchParams({ offset: String(offset), limit: String(limit) })}`));
+}
+export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
+  return decodeReleaseReadiness(await request('/releases'));
 }

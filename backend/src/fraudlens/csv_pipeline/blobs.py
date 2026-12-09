@@ -109,6 +109,27 @@ class BlobStore:
             raise BlobIntegrityError('blob bytes do not match their address')
         return value
 
+    def verify(self, digest: str) -> int:
+        """Stream-check a content-addressed blob without loading it into memory."""
+        path = self.path_for(digest)
+        try:
+            resolved = path.resolve(strict=True)
+            if not resolved.is_relative_to(self.root) or not resolved.is_file():
+                raise BlobIntegrityError('blob is unavailable')
+            hasher = hashlib.sha256()
+            size = 0
+            with resolved.open('rb') as stream:
+                while chunk := stream.read(1024 * 1024):
+                    hasher.update(chunk)
+                    size += len(chunk)
+        except BlobIntegrityError:
+            raise
+        except (OSError, RuntimeError) as exc:
+            raise BlobIntegrityError('blob is unavailable') from exc
+        if hasher.hexdigest() != digest:
+            raise BlobIntegrityError('blob bytes do not match their address')
+        return size
+
     @staticmethod
     def _fsync_directory(directory: Path) -> None:
         if os.name == 'nt':

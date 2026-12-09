@@ -61,6 +61,21 @@ class JobStatus(StrEnum):
     FAILED = 'failed'
 
 
+class ReleaseIntegrityStatus(StrEnum):
+    NO_ACTIVE_RELEASE = 'no_active_release'
+    VERIFIED = 'verified'
+    UNAPPROVED = 'unapproved'
+    ARTIFACT_UNAVAILABLE = 'artifact_unavailable'
+    RUNTIME_UNAVAILABLE = 'runtime_unavailable'
+
+
+class ReleaseReadinessReason(StrEnum):
+    NO_ACTIVE_RELEASE = 'NO_ACTIVE_RELEASE'
+    ACTIVE_RELEASE_UNAPPROVED = 'ACTIVE_RELEASE_UNAPPROVED'
+    APPROVED_ARTIFACT_UNAVAILABLE = 'APPROVED_ARTIFACT_UNAVAILABLE'
+    APPROVED_MODEL_RUNTIME_UNAVAILABLE = 'APPROVED_MODEL_RUNTIME_UNAVAILABLE'
+
+
 class RowOutcomeKind(StrEnum):
     ACCEPTED = 'accepted'
     REJECTED = 'rejected'
@@ -105,6 +120,54 @@ class JobContract(ClosedContract):
         if parsed.utcoffset() != timezone.utc.utcoffset(parsed):
             raise ValueError('timestamp must be UTC')
         return parsed.astimezone(timezone.utc)
+
+
+class ReleaseSummaryContract(ClosedContract):
+    release_id: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+    model_id: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+    model_sha256: Sha256
+    manifest_sha256: Sha256
+    feature_version: str = Field(min_length=1, max_length=64)
+    threshold: float = Field(ge=0, le=1, allow_inf_nan=False)
+    status: str = Field(pattern=r'^verified$')
+    created_at_utc: datetime
+    active: bool = Field(strict=True)
+
+    @field_validator('created_at_utc', mode='before')
+    @classmethod
+    def parse_release_timestamp(cls, value: object) -> datetime:
+        if not isinstance(value, str) or not _UTC_ISO_PATTERN.fullmatch(value):
+            raise ValueError('release timestamp must be explicit UTC ISO')
+        return JobContract.parse_explicit_utc_timestamp(value)
+
+
+class ReleaseReadinessContract(ClosedContract):
+    releases: tuple[ReleaseSummaryContract, ...]
+    active_csv_release_id: str | None = Field(
+        min_length=1, max_length=128, pattern=r'^[A-Za-z0-9][A-Za-z0-9._-]*$'
+    )
+    model_ready: bool = Field(strict=True)
+    integrity_status: ReleaseIntegrityStatus
+    reason: ReleaseReadinessReason | None
+
+    @model_validator(mode='after')
+    def reconcile_active_readiness(self) -> ReleaseReadinessContract:
+        active = tuple(item.release_id for item in self.releases if item.active)
+        if (len({item.release_id for item in self.releases}) != len(self.releases)
+                or len(active) > 1
+                or (self.active_csv_release_id is None and active)
+                or (self.active_csv_release_id is not None and active != (self.active_csv_release_id,))):
+            raise ValueError('active release must identify exactly one listed release')
+        if self.model_ready:
+            if (self.integrity_status is not ReleaseIntegrityStatus.VERIFIED
+                    or self.reason is not None or self.active_csv_release_id is None):
+                raise ValueError('ready release requires verified integrity and active identity')
+        elif self.integrity_status is ReleaseIntegrityStatus.VERIFIED or self.reason is None:
+            raise ValueError('unready release requires an explicit integrity reason')
+        if ((self.active_csv_release_id is None)
+                != (self.integrity_status is ReleaseIntegrityStatus.NO_ACTIVE_RELEASE)):
+            raise ValueError('active identity and release integrity status disagree')
+        return self
 
 
 class UploadLimits(ClosedContract):

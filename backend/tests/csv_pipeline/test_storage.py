@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from fraudlens.csv_pipeline.blobs import BlobStore, BlobWriteError
+from fraudlens.csv_pipeline.blobs import BlobIntegrityError, BlobStore, BlobWriteError
 from fraudlens.csv_pipeline.contracts import QualityCounts, RowOutcomeContract
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
@@ -87,6 +87,16 @@ def test_blob_store_publishes_content_addressed_bytes_atomically(store):
     assert store.path_for(blob.digest).is_file()
     assert (store.root / '.staging').stat().st_dev == store.path_for(blob.digest).parent.stat().st_dev
     assert not list((store.root / '.staging').glob('*'))
+
+
+def test_blob_store_stream_verification_checks_content_without_returning_bytes(store):
+    payload = b'bounded test blob' * 128
+    blob = store.put(payload)
+
+    assert store.verify(blob.digest) == len(payload)
+    store.path_for(blob.digest).write_bytes(b'tampered')
+    with pytest.raises(BlobIntegrityError):
+        store.verify(blob.digest)
 
 
 def test_blob_store_concurrent_identical_writes_share_one_blob(store):
