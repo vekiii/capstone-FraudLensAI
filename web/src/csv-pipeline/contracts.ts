@@ -67,6 +67,35 @@ export type ReleaseReadiness = {
   reason: 'NO_ACTIVE_RELEASE' | 'ACTIVE_RELEASE_UNAPPROVED' | 'APPROVED_ARTIFACT_UNAVAILABLE' | 'APPROVED_MODEL_RUNTIME_UNAVAILABLE' | null;
 };
 
+export type LineageReference = { status: string; digest?: string; reason?: string };
+export type PredictionLineage = {
+  prediction_run_id: string;
+  status: 'resolved';
+  semantic_digest: string;
+  replay_matches: boolean;
+  verification_scope: 'synthetic_fixture' | 'registered_bytes_only';
+  actual_model_parity: 'not_verified';
+  references: {
+    input: LineageReference;
+    configuration: LineageReference;
+    features: LineageReference;
+    model: LineageReference & { model_id: string; sha256: string; artifact_kind: 'base_detector' };
+    manifest: LineageReference & { sha256: string };
+    release: LineageReference & { release_id: string | null; created_at_utc?: string };
+    code: LineageReference;
+    environment: LineageReference;
+    calibration: LineageReference;
+  };
+  calibrator_versions: Array<{ artifact_id: string; sha256: string; manifest_sha256: string; parent_artifact_id: string; status: 'registered_not_snapshotted' }>;
+  activation_history: Array<{ revision: number; prior_release_id: string | null; active_release_id: string; operation: 'activate' | 'rollback'; created_at_utc: string }>;
+};
+export type PredictionReplay = {
+  prediction_run_id: string;
+  original_semantic_digest: string;
+  semantic_digest: string;
+  matches: boolean;
+};
+
 export class CsvPipelineContractError extends Error {
   constructor() { super('The CSV service returned an invalid response.'); }
 }
@@ -198,6 +227,67 @@ export function decodeReleaseReadiness(value: unknown): ReleaseReadiness {
       (!value.model_ready && (value.integrity_status === 'verified' || value.reason === null)) ||
       (value.integrity_status === 'no_active_release' && value.active_csv_release_id !== null)) throw new CsvPipelineContractError();
   return value as unknown as ReleaseReadiness;
+}
+
+export function decodePredictionLineage(value: unknown): PredictionLineage {
+  if (!record(value)) throw new CsvPipelineContractError();
+  closed(value, ['prediction_run_id', 'status', 'semantic_digest', 'replay_matches', 'verification_scope', 'actual_model_parity', 'references', 'calibrator_versions', 'activation_history']);
+  if (!uuid(value.prediction_run_id) || value.status !== 'resolved' || !digest(value.semantic_digest) ||
+      typeof value.replay_matches !== 'boolean' || !['synthetic_fixture', 'registered_bytes_only'].includes(String(value.verification_scope)) ||
+      value.actual_model_parity !== 'not_verified' || !record(value.references) ||
+      !Array.isArray(value.calibrator_versions) || !Array.isArray(value.activation_history)) throw new CsvPipelineContractError();
+  const refs = value.references;
+  const keys = ['input', 'configuration', 'features', 'model', 'manifest', 'release', 'code', 'environment', 'calibration'];
+  closed(refs, keys);
+  for (const name of ['input', 'configuration', 'features', 'code', 'environment', 'calibration']) {
+    const ref = refs[name];
+    if (!record(ref) || !['resolved', 'unresolved'].includes(String(ref.status)) ||
+        (ref.digest !== undefined && !digest(ref.digest)) || (ref.reason !== undefined && typeof ref.reason !== 'string')) {
+      throw new CsvPipelineContractError();
+    }
+    closed(ref, ['status', ...(ref.digest === undefined ? [] : ['digest']), ...(ref.reason === undefined ? [] : ['reason'])]);
+  }
+  const model = refs.model;
+  if (!record(model)) throw new CsvPipelineContractError();
+  closed(model, ['model_id', 'sha256', 'artifact_kind', 'status']);
+  if (typeof model.model_id !== 'string' || !digest(model.sha256) || model.artifact_kind !== 'base_detector' ||
+      !['content_verified', 'unresolved'].includes(String(model.status))) throw new CsvPipelineContractError();
+  const manifest = refs.manifest;
+  if (!record(manifest)) throw new CsvPipelineContractError();
+  closed(manifest, ['sha256', 'status']);
+  if (!digest(manifest.sha256) || !['content_verified', 'unresolved'].includes(String(manifest.status))) throw new CsvPipelineContractError();
+  const release = refs.release;
+  if (!record(release)) throw new CsvPipelineContractError();
+  closed(release, ['release_id', 'status', ...(release.created_at_utc === undefined ? [] : ['created_at_utc']), ...(release.reason === undefined ? [] : ['reason'])]);
+  if (!(release.release_id === null || (typeof release.release_id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(release.release_id))) ||
+      !['verified', 'unresolved'].includes(String(release.status)) ||
+      (release.created_at_utc !== undefined && !utcTimestamp(release.created_at_utc)) ||
+      (release.reason !== undefined && typeof release.reason !== 'string')) throw new CsvPipelineContractError();
+  for (const item of value.calibrator_versions) {
+    if (!record(item)) throw new CsvPipelineContractError();
+    closed(item, ['artifact_id', 'sha256', 'manifest_sha256', 'parent_artifact_id', 'status']);
+    if (typeof item.artifact_id !== 'string' || !digest(item.sha256) || !digest(item.manifest_sha256) ||
+        typeof item.parent_artifact_id !== 'string' || item.status !== 'registered_not_snapshotted') throw new CsvPipelineContractError();
+  }
+  for (const item of value.activation_history) {
+    if (!record(item)) throw new CsvPipelineContractError();
+    closed(item, ['revision', 'prior_release_id', 'active_release_id', 'operation', 'created_at_utc']);
+    if (!Number.isSafeInteger(item.revision) || Number(item.revision) < 1 ||
+        !(item.prior_release_id === null || typeof item.prior_release_id === 'string') ||
+        typeof item.active_release_id !== 'string' || !['activate', 'rollback'].includes(String(item.operation)) ||
+        !utcTimestamp(item.created_at_utc)) throw new CsvPipelineContractError();
+  }
+  return value as unknown as PredictionLineage;
+}
+
+export function decodePredictionReplay(value: unknown): PredictionReplay {
+  if (!record(value)) throw new CsvPipelineContractError();
+  closed(value, ['prediction_run_id', 'original_semantic_digest', 'semantic_digest', 'matches']);
+  if (!uuid(value.prediction_run_id) || !digest(value.original_semantic_digest) || !digest(value.semantic_digest) ||
+      typeof value.matches !== 'boolean' || value.matches !== (value.original_semantic_digest === value.semantic_digest)) {
+    throw new CsvPipelineContractError();
+  }
+  return value as unknown as PredictionReplay;
 }
 
 const featureOrder = ['sender_out_count_24h','sender_distinct_receivers_24h','sender_paid_count_same_currency_24h','sender_paid_sum_same_currency_24h','receiver_in_count_24h','receiver_distinct_senders_24h','receiver_received_count_same_currency_24h','receiver_received_sum_same_currency_24h','current_amount_paid_log1p','current_payment_currency','current_payment_format'];

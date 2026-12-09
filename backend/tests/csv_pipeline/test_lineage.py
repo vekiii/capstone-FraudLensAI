@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import sqlite3
 from uuid import UUID
 
 import pytest
@@ -262,3 +263,34 @@ def test_activation_and_rollback_keep_historical_prediction_release_snapshot(tmp
     assert [item["operation"] for item in repository.list_activation_history()] == [
         "activate", "activate", "rollback"
     ]
+
+
+def test_prediction_semantic_digest_survives_repository_process_restart(tmp_path):
+    repository, store = _repository(tmp_path)
+    model_digest = hashlib.sha256(b"restart fixture model").hexdigest()
+    _release(repository, "restart-release", model_digest)
+    prediction_run_id = UUID("00000000-0000-4000-8000-000000000031")
+    _persist_mock_prediction(repository, prediction_run_id, "restart-release", _semantic_payload())
+    before = _lineage_api().reproduce_prediction(repository, prediction_run_id)
+
+    reopened = CsvPipelineRepository(tmp_path / "pipeline.sqlite", store)
+    reopened.initialize()
+    after = _lineage_api().reproduce_prediction(reopened, prediction_run_id)
+    assert after.semantic_digest == before.semantic_digest
+    assert after.original_semantic_digest == before.original_semantic_digest
+    assert after.matches is True
+
+
+def test_activation_history_crash_rolls_back_pointer_and_revision(tmp_path):
+    repository, _ = _repository(tmp_path)
+    _release(repository, "crash-release", hashlib.sha256(b"activation crash model").hexdigest())
+    with repository.connection() as connection:
+        connection.execute(
+            "CREATE TRIGGER injected_activation_crash BEFORE INSERT ON activation_history "
+            "BEGIN SELECT RAISE(ABORT, 'injected activation crash'); END"
+        )
+
+    with pytest.raises(sqlite3.IntegrityError, match="injected activation crash"):
+        repository.activate_release("crash-release", expected_revision=0)
+    assert repository.get_active_release() is None
+    assert repository.list_activation_history() == ()

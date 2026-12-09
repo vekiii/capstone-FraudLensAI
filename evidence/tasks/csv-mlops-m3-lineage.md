@@ -165,7 +165,7 @@ loaded dynamically so its current absence is reported as an explicit missing
 T034 behavior assertion rather than a test collection/import failure.
 
 ```powershell
-npm.cmd --prefix web run test -- --run tests/csv-pipeline-lineage.test.tsx
+npm.cmd test -- --run tests/csv-pipeline-lineage.test.tsx  # from web/
 # intended RED: 3 failed because LineagePanel is not implemented (T034)
 npm.cmd --prefix web run typecheck
 # passed
@@ -176,3 +176,66 @@ the original model. T033 is complete as a test-first task; all three UI tests
 remain RED until T034. **Next step:** implement `LineagePanel` and its API
 decoders/integration against these receipt fields without exposing paths or
 claiming original-model parity.
+
+## T034–T036 lineage UI, crash checks, and operations — 2026-12-09
+
+T034 implemented a read-only `LineagePanel` on the Data page. It presents the
+prediction run ID, semantic digest/replay status, model/release versions and
+digests, unresolved calibration/release references, activation history, and
+current active-release readiness. Navigation is by local section anchors. The
+panel states actual-model parity is not verified and gives the local CLI
+activation syntax; it does not accept artifact paths or mutate release state.
+API additions use closed decoders for lineage and replay receipts. The
+PredictionPanel reports the created prediction run ID to the Data page.
+
+T035 added synthetic-only checks for persisted semantic digest replay after
+reopening the SQLite repository and for activation transaction failure after
+an injected `activation_history` insert crash. On failure, the active pointer
+remains empty and activation history has no partial row. Existing worker fault
+tests also inject a child crash after blob publication but before database
+publication and confirm there is no dataset/source-blob DB record for the
+orphaned publication. Existing deterministic lineage tests activate a second
+temporary synthetic verified release and roll back to the first, confirming
+the historical prediction snapshot remains unchanged. These are synthetic
+crash/restart tests only. The required original-model replay after process
+restart and approved-original release activation/rollback were not run: the
+approved model/manifest/provenance receipt is unavailable, and no frozen
+authorization exists to access model or calibration/evaluation data. T035
+remains open; no synthetic result is claimed as an original-model positive.
+
+T036 added [the CSV pipeline operations runbook](../../docs/csv-mlops-operations.md)
+covering trusted artifact receipts, read-only original bundles, independent
+persistent database/blob roots, revisioned activation/rollback, digest replay,
+retention, read-only orphan inventory, and no deletion-by-default.
+
+Verification on the locked Python 3.14.10 / uv 0.13.8 environment and Node
+package lock:
+
+```powershell
+$env:UV_CACHE_DIR='.cache/uv'
+uv run --locked pytest -p no:cacheprovider --basetemp=.cache/pytest-t035-final backend/tests/csv_pipeline/test_lineage.py backend/tests/csv_pipeline/test_worker.py -q
+# 29 passed
+uv run --locked ruff check backend/tests/csv_pipeline/test_lineage.py
+# All checks passed
+npm.cmd test -- --run tests/csv-pipeline-lineage.test.tsx  # from web/
+# 3 passed
+npm.cmd test -- --run  # from web/
+# 312 passed across 22 files
+npm.cmd run typecheck  # from web/
+# passed
+```
+
+The first pytest attempt used Windows' shared AppData temp directory and failed
+because that location is inaccessible in this session. Re-running with an
+ignored workspace-local `--basetemp` succeeded. The full frontend suite prints
+an existing Vitest jsdom-worker advisory; all tests passed. No model, labels, or
+calibration/evaluation data were accessed. Human review and actual-model
+parity remain pending.
+
+T034 and T036 are complete. T035 is partially verified and remains open for
+the custodian-approved original-model receipt and authorized actual-model
+restart/release verification.
+
+**Next step:** obtain the approved original model/manifest/provenance receipt
+and frozen authorization, then complete T021/T028 prerequisites before
+attempting T035's actual-model replay and activation/rollback checks.

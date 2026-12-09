@@ -1,4 +1,4 @@
-import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, decodeReleaseReadiness, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage, type ReleaseReadiness } from './contracts';
+import { decodeCsvJob, decodeCsvRowPage, decodeQualityReport, decodePreparationRun, decodePredictionPage, decodeFeaturePage, decodeReleaseReadiness, decodePredictionLineage, decodePredictionReplay, type CsvJob, type CsvRowPage, type QualityReport, type PreparationRun, type PredictionPage, type FeatureRecordPage, type ReleaseReadiness, type PredictionLineage, type PredictionReplay } from './contracts';
 
 const API = '/api/csv-pipeline/v1';
 const CLIENT_HEADER = 'csv-ui-v1';
@@ -146,4 +146,10 @@ export async function getPredictions(predictionRunId: string, offset = 0, limit 
 }
 export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
   return decodeReleaseReadiness(await request('/releases'));
+}
+export async function getPredictionLineage(predictionRunId: string): Promise<PredictionLineage> {
+  return decodePredictionLineage(await request(`/prediction-runs/${encodeURIComponent(predictionRunId)}/lineage`));
+}
+export async function getPredictionReplay(predictionRunId: string): Promise<PredictionReplay> {
+  return decodePredictionReplay(await request(`/prediction-runs/${encodeURIComponent(predictionRunId)}/replay`));
 }

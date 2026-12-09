@@ -33,6 +33,7 @@ const replayReceipt = {
   semantic_digest: digest,
   matches: true,
 };
+const readinessReceipt = { releases: [], active_csv_release_id: null, model_ready: false, integrity_status: 'no_active_release', reason: 'NO_ACTIVE_RELEASE' };
 let root: Root | undefined;
 
 async function loadPanel(): Promise<LineagePanelType | null> {
@@ -67,7 +68,7 @@ const response = (value: unknown) => new Response(JSON.stringify(value), {
   headers: { 'content-type': 'application/json' },
 });
 
-describe('CSV immutable lineage panel (T033 RED)', () => {
+describe('CSV immutable lineage panel (T034)', () => {
   it('distinguishes verified synthetic fixture bytes from unverified actual-model parity', async () => {
     const Panel = await loadPanel();
     expect(Panel, 'missing T034 functionality: CSV lineage panel is not implemented').toBeTypeOf('function');
@@ -76,7 +77,7 @@ describe('CSV immutable lineage panel (T033 RED)', () => {
       const url = String(input);
       if (url.endsWith('/lineage')) return response(lineageReceipt);
       if (url.endsWith('/replay')) return response(replayReceipt);
-      return response({ releases: [], active_csv_release_id: null, model_ready: false, integrity_status: 'no_active_release' });
+      return response(readinessReceipt);
     });
     vi.stubGlobal('fetch', fetchMock);
     const node = mount(Panel);
@@ -91,8 +92,12 @@ describe('CSV immutable lineage panel (T033 RED)', () => {
     const Panel = await loadPanel();
     expect(Panel, 'missing T034 functionality: CSV lineage panel is not implemented').toBeTypeOf('function');
     if (!Panel) return;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/replay')
-      ? response(replayReceipt) : response(lineageReceipt));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/replay')) return response(replayReceipt);
+      if (url.endsWith('/lineage')) return response(lineageReceipt);
+      return response(readinessReceipt);
+    });
     vi.stubGlobal('fetch', fetchMock);
     const node = mount(Panel);
     await act(async () => { await Promise.resolve(); });
@@ -113,7 +118,12 @@ describe('CSV immutable lineage panel (T033 RED)', () => {
         calibration: { status: 'unresolved', reason: 'prediction_snapshot_has_no_calibrator_reference' },
       },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => response(unresolved)));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/releases')) return response(readinessReceipt);
+      if (url.endsWith('/replay')) return response(replayReceipt);
+      return response(unresolved);
+    }));
     const node = mount(Panel);
     await act(async () => { await Promise.resolve(); });
     expect(node.textContent).toContain('Release reference unresolved');
