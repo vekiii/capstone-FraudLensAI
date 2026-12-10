@@ -429,3 +429,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .coverage-audit span { display: block; }
 @media (max-width: 1000px) { .coverage-form, .coverage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .coverage-form, .coverage-metrics, .coverage-drawer .coverage-form { grid-template-columns: minmax(0, 1fr); } .coverage-toolbar { align-items: stretch; } .coverage-pagination { gap: .7rem; padding: 1rem 0; } .coverage-facts > div { grid-template-columns: 1fr; gap: .3rem; } }
+
+/* Cases: model findings vs RAG-supported explanation */
+.finding-block { border-left: 3px solid var(--line); padding-left: 16px; }
+.finding-model { border-left-color: var(--accent); }
+.finding-rag { border-left-color: var(--ok); }
+.finding-badge { display: inline-block; margin-left: .5rem; padding: .15rem .5rem; border: 1px solid currentColor; font: 10px var(--mono); letter-spacing: .1em; vertical-align: middle; }
+.finding-badge-model { color: var(--accent); }
+.finding-badge-rag { color: var(--ok); }
+.case-disclosure summary { cursor: pointer; min-height: 44px; font-weight: 650; display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.case-disclosure summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.rag-hit { padding: 12px 0; border-top: 1px solid var(--line); }
+.rag-hit h4 { margin: 0 0 8px; }
+.rag-hit blockquote { margin: 8px 0; padding: 6px 12px; border-left: 2px solid var(--ok); background: rgba(124, 227, 176, .06); overflow-wrap: anywhere; }
+.rag-source { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.rag-source a { color: var(--ok); }
+.case-panel mark { background: rgba(200, 255, 77, .28); color: var(--text); padding: 0 2px; }
+.case-panel code { overflow-wrap: anywhere; }
