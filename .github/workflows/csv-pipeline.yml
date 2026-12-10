@@ -50,7 +50,7 @@ jobs:
         run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -ra --ignore=backend/tests/csv_pipeline/test_actual_model.py
 
       - name: Test existing backend regressions (fixtures only)
-        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py
+        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/coverage backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py
 
       - name: Verify operational label boundaries
         run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -k "labels or leakage or isolation" --ignore=backend/tests/csv_pipeline/test_actual_model.py

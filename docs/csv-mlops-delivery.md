@@ -22,7 +22,7 @@ npm.cmd --prefix web ci
 npm.cmd --prefix web run test -- --run
 npm.cmd --prefix web run build
 $env:PYTHONPATH = (Join-Path (Get-Location) 'backend/src')
-uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o 'pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration' --ignore=backend/tests/csv_pipeline/test_actual_model.py --basetemp=.cache/csv-delivery-tests -o cache_dir=.cache/csv-delivery-pytest-cache
+uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o 'pythonpath=backend/src backend/tests/coverage backend/tests/csv_pipeline backend/tests/unit backend/tests/integration' --ignore=backend/tests/csv_pipeline/test_actual_model.py --basetemp=.cache/csv-delivery-tests -o cache_dir=.cache/csv-delivery-pytest-cache
 uv run --locked python infra/csv-pipeline/audit.py
 docker --config .cache/docker build -f infra/csv-pipeline/Dockerfile -t fraudlens-csv-pipeline:candidate .
 docker --config .cache/docker image inspect fraudlens-csv-pipeline:candidate --format '{{.Id}}'
