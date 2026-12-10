@@ -68,6 +68,9 @@ jobs:
       - name: Typecheck frontend
         run: npm run typecheck --prefix web
 
+      - name: Typecheck the real browser harness
+        run: node web/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --types node --typeRoots web/node_modules/@types --skipLibCheck evals/csv_pipeline/browser.ts
+
       - name: Build frontend
         run: npm run build --prefix web
 
@@ -80,3 +83,69 @@ jobs:
             echo 'Unexpected unignored outputs were created; contents are redacted.' >&2
             exit 1
           fi
+
+  isolated-container-journey:
+    needs: bounded-fixture-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CSV_PIPELINE_PORT: '18080'
+      CSV_PIPELINE_IMAGE: fraudlens-csv-pipeline:ci-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+
+      - name: Build locked local image without publishing
+        id: image
+        shell: bash
+        run: |
+          docker --config .cache/docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -f infra/csv-pipeline/Dockerfile -t "$CSV_PIPELINE_IMAGE" .
+          echo "image_id=$(docker --config .cache/docker image inspect "$CSV_PIPELINE_IMAGE" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+
+      - name: Verify isolated container recovery and immutable image identity
+        env:
+          CSV_PIPELINE_IMAGE: ${{ steps.image.outputs.image_id }}
+        run: python infra/csv-pipeline/verify_compose.py --project csv-verify-ci --port 18080 --image "$CSV_PIPELINE_IMAGE" --output .cache/csv-ci-container.json
+
+      - name: Verify the real browser fixture journey
+        env:
+          CSV_PIPELINE_IMAGE: ${{ steps.image.outputs.image_id }}
+        shell: bash
+        run: |
+          if ! browser_path="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"; then
+            echo 'Required installed Chrome/Chromium is absent; real-browser verification fails rather than skips.' >&2
+            exit 1
+          fi
+          docker --config .cache/docker compose -p csv-verify-ci -f infra/csv-pipeline/compose.yaml up -d --no-build --wait --wait-timeout 60
+          node evals/csv_pipeline/browser.ts --base http://127.0.0.1:18080 --browser "$browser_path" --output .cache/csv-ci-browser.json
+
+      - name: Record observed fixture capability and digests
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
+              summary.write('## CSV container fixture verification\n\n')
+              for name in ('container', 'browser'):
+                  receipt = Path(f'.cache/csv-ci-{name}.json')
+                  if receipt.is_file():
+                      value = json.loads(receipt.read_text())
+                      print(json.dumps(value, indent=2))
+                      summary.write(f'{name} observed receipt:\n\n```json\n{json.dumps(value, indent=2)}\n```\n\n')
+                  else:
+                      summary.write(f'{name}: no completed receipt; inspect failure logs.\n\n')
+              summary.write('Actual model, populated prediction lineage, calibration/effectiveness and second-contributor verification remain UNVERIFIED. No image was remotely published.\n')
+          PY
+
+      - name: Stop only the isolated verification project and retain state
+        if: always()
+        run: docker --config .cache/docker compose -p csv-verify-ci -f infra/csv-pipeline/compose.yaml stop

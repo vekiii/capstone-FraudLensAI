@@ -1,0 +1,18 @@
+{
+  "scope": "real browser, synthetic fixture, no actual model or calibration verification",
+  "started": "2026-12-10T08:54:14.765Z",
+  "origin": "http://127.0.0.1:18082",
+  "browser": "Chrome/158.0.8127.108",
+  "checks": [
+    "mixed upload exact quality counts and accessible row table",
+    "reload and explicit stored quality job lookup without reupload",
+    "prepared records and warm-up, actual model explicitly blocked, no substituted scores",
+    "lineage empty state without fabricated prediction receipt",
+    "missing evaluation returns calibration unavailable",
+    "real worker monitoring missing-reference result, bounded operations and unavailable performance"
+  ],
+  "errors": [],
+  "jobId": "c297664e-8063-4ce3-9111-bfdc7afa9b52",
+  "preparationId": "0839e133-447e-4a96-a705-a8c87724d16f",
+  "status": "passed"
+}

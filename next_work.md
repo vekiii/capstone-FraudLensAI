@@ -1,3 +1,31 @@
+## Feature 008 Phase 8 reviewed; CI gaps repaired - 2026-12-10
+
+Reviewed T051-T056 against code, plan and prior receipts. Added the missing
+container-build/recovery/real-browser CI job with inspected image/revision/lock
+receipts and unconditional isolated cleanup. The Compose harness now accepts
+validated csv-verify-* project/port/image/output options and stops on failure.
+Corrected latent warm-up/vector bugs in the required model lane through an
+artifact-free preflight, and removed its fabricated IBM identity for a CSV row.
+The actual native-score/pin/matrix gate remains required and unverified.
+
+Intended RED reproduced cleanup and fixture-vector defects; GREEN: **75 relevant
+checks passed**. Pinned image build and new isolated csv-verify-phase8 container
+journey passed, including worker-down queue/idempotency and report persistence
+after recreation. Real Chrome passed all six fixture stages. Containers stopped;
+new temporary volume retained. Locks and application/schema code unchanged.
+See [Phase 8 review](evidence/tasks/csv-mlops-phase8-review.md) and its receipts.
+
+T051-T055 software work is present; T056/SC-006 remain partial for a real second
+contributor's scoped reproduction and human review. Hosted workflow execution,
+trusted-runner provisioning, original-artifact parity and calibration remain
+unverified. Explicit actual-model test failed on the absent original bundle;
+this is not model verification. Prior full backend1779/2 existing skips and
+web353 are baseline results, not fresh full-suite claims for this review.
+No remote publish, user-state migration, data deletion or actual label access.
+
+**One concrete next step:** obtain a second human contributor's own setup and
+upload/reload/restart receipt using M6 instructions before closing T056/SC-006.
+
 ## Feature 008 T054/T055 verified; T056 peer receipt pending — 2026-12-10
 
 Added a bounded real Chrome/CDP fixture journey without new dependencies. It

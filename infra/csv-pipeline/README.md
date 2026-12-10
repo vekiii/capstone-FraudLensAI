@@ -71,6 +71,19 @@ web tests/typecheck/build, label-boundary checks and the tracked private/generat
 file audit. It explicitly excludes `test_actual_model.py` and states actual-model
 coverage UNVERIFIED. Full-suite importlib mode plus explicit helper paths avoids
 duplicate test basenames; an absolute PYTHONPATH also reaches subprocess checks.
+The standard suite runs an artifact-free preflight of the required lane's CSV
+ledger/vectors, with file reads restricted to the reviewed synthetic fixture.
+This preflight never substitutes for native-score verification.
+
+After that validation, a separate isolated container job builds the locked image
+locally, records its inspected ID, checkout revision and lock digests, and runs
+the upload/worker-down/idempotency/recreation journey. It then starts the same
+image for the real Chrome/CDP browser journey. The runner must provide Chrome or
+Chromium; the job fails explicitly if neither is installed. No npm browser
+dependency is added. Both harness and job cleanup stop only their verification
+project, retaining state. Receipts appear in job logs and the workflow summary;
+the image is never pushed to a registry. Hosted execution remains unverified
+until this workflow actually runs.
 
 The separate model-release workflow is manual, main-only, contents-read-only,
 and uses the dedicated `self-hosted,linux,x64,csv-model-release` runner. Repository
@@ -86,9 +99,20 @@ unverified checks until those prerequisites are supplied.
 
 ## Reproducible isolated T053 check
 
-The supplied `verify_compose.py` is scoped to project `csv-t051-t053` on port
-18080 and image `fraudlens-csv-pipeline:t051-t053`. Start that project explicitly
-with those environment values, then run it using locked Python. It verifies live
+The supplied `verify_compose.py` defaults to project `csv-t051-t053` on port
+18080 and image `fraudlens-csv-pipeline:t051-t053`. It starts the project using
+the existing locally built image, with no implicit build or pull. It verifies live
 HTTP upload/quality, worker-down queuing, idempotency and container recreation
 without deleting the state volume, writes safe receipts under ignored `.cache`,
-then stops only its own project. This is not a browser or second-person check.
+then stops only its own project, including on failure. CI or another isolated
+review can select a `csv-verify-*` project, an unprivileged loopback port and an
+inspected local image ID:
+
+```powershell
+uv run --locked python infra/csv-pipeline/verify_compose.py --project csv-verify-review --port 18082 --image <local-image-id> --output .cache/csv-review.json
+```
+
+Output paths must stay under `.cache`; unrelated project names and invalid ports
+are rejected before Docker runs. This harness is not itself a browser or
+second-person check. See [manual local delivery](../../docs/csv-mlops-delivery.md)
+for the independent browser and compatible-image rollback instructions.

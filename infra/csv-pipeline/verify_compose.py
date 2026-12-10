@@ -1,12 +1,15 @@
-"""T053 isolated live HTTP/container verification, not a browser/peer check.
+"""Isolated live HTTP/container verification, not a browser/peer/model check.
 
-Requires this task's csv-t051-t053 project on loopback 18080. Stops/recreates
-only that project; never deletes a volume, image or user data. No model/labels.
+Defaults to csv-t051-t053 on loopback 18080; CI may select a csv-verify-* project.
+Starts/stops/recreates only that project; never deletes volumes or user data.
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.error
@@ -21,6 +24,29 @@ PREFIX = BASE + '/api/csv-pipeline/v1'
 DOCKER = ['docker', '--config', str(ROOT / '.cache/docker')]
 COMPOSE = [*DOCKER, 'compose', '--project-name', PROJECT, '-f',
            str(ROOT / 'infra/csv-pipeline/compose.yaml')]
+OUTPUT: Path | None = None
+
+
+def configure(argv: list[str] | None = None) -> None:
+    global PROJECT, BASE, PREFIX, COMPOSE, OUTPUT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--project', default='csv-t051-t053')
+    parser.add_argument('--port', type=int, default=18080)
+    parser.add_argument('--image', default='fraudlens-csv-pipeline:t051-t053')
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args(argv)
+    if args.project != 'csv-t051-t053' and not re.fullmatch(r'csv-verify-[a-z0-9-]{1,40}', args.project):
+        parser.error('use csv-t051-t053 or an isolated csv-verify-* project')
+    if not 1024 <= args.port <= 65535:
+        parser.error('use an unprivileged loopback port between 1024 and 65535')
+    if args.output and not args.output.resolve().is_relative_to((ROOT / '.cache').resolve()):
+        parser.error('verification receipts must stay under the ignored .cache directory')
+    PROJECT, BASE = args.project, f'http://127.0.0.1:{args.port}'
+    PREFIX = BASE + '/api/csv-pipeline/v1'
+    COMPOSE = [*DOCKER, 'compose', '--project-name', PROJECT, '-f',
+               str(ROOT / 'infra/csv-pipeline/compose.yaml')]
+    OUTPUT = args.output.resolve() if args.output else None
+    os.environ.update(CSV_PIPELINE_PORT=str(args.port), CSV_PIPELINE_IMAGE=args.image)
 
 
 def command(args: list[str]) -> str:
@@ -54,11 +80,12 @@ def completed(job_id: str) -> dict:
     raise AssertionError('bounded quality journey did not complete')
 
 
-def main() -> None:
-    os.environ.update(CSV_PIPELINE_PORT='18080', CSV_PIPELINE_IMAGE='fraudlens-csv-pipeline:t051-t053')
+def verify() -> None:
     configuration = json.loads(command([*COMPOSE, 'config', '--format', 'json']))
     assert set(configuration['services']) == {'app', 'worker'}
     assert configuration['services']['app']['image'] == configuration['services']['worker']['image']
+    image = configuration['services']['app']['image']
+    inspected_image = json.loads(command([*DOCKER, 'image', 'inspect', image]))[0]
     assert len(configuration['volumes']) == 1
     for name in ('app', 'worker'):
         service = configuration['services'][name]
@@ -100,10 +127,16 @@ def main() -> None:
     assert readiness['model_ready'] is False and readiness['active_csv_release_id'] is None
     instances = json.loads(command([*DOCKER, 'inspect', PROJECT + '-app-1', PROJECT + '-worker-1']))
     assert instances[0]['Image'] == instances[1]['Image']
+    assert instances[0]['Image'] == inspected_image['Id']
     assert all(item['Config']['User'] == '10001:10001' and item['HostConfig']['ReadonlyRootfs'] for item in instances)
     assert all(item['State']['Health']['Status'] == 'healthy' for item in instances)
     assert instances[0]['Mounts'][0]['Name'] == instances[1]['Mounts'][0]['Name']
     summary = {'scope': 'live HTTP and isolated containers, not browser/actual model',
+               'checkout_commit': command(['git', 'rev-parse', 'HEAD']).strip(),
+               'checkout_dirty': bool(command(['git', 'status', '--porcelain']).strip()),
+               'image_revision_label': (inspected_image['Config'].get('Labels') or {}).get('org.opencontainers.image.revision'),
+               'lock_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                               for name in ('uv.lock', 'web/package-lock.json')},
                'project': PROJECT, 'image_id': instances[0]['Image'],
                'volume': instances[0]['Mounts'][0]['Name'],
                'mixed': quality['counts'], 'clean': clean['counts'],
@@ -112,10 +145,19 @@ def main() -> None:
                'non_root_readonly': True, 'both_healthy': True,
                'limits_bytes': {item['Config']['Labels']['com.docker.compose.service']:
                                 item['HostConfig']['Memory'] for item in instances}}
-    output = ROOT / '.cache' / f't053-verification-{uuid4().hex}.json'
+    output = OUTPUT or ROOT / '.cache' / f't053-verification-{uuid4().hex}.json'
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(summary, indent=2), encoding='utf-8')
     print(json.dumps({'receipt': output.relative_to(ROOT).as_posix(), **summary}, indent=2))
-    command([*COMPOSE, 'stop'])
+
+
+def main(argv: list[str] | None = None) -> None:
+    configure(argv)
+    try:
+        command([*COMPOSE, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '60'])
+        verify()
+    finally:
+        command([*COMPOSE, 'stop'])
 
 
 if __name__ == '__main__':

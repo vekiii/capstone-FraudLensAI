@@ -104,6 +104,16 @@ Blocking only the initial slice; later registries/calibration/monitoring are not
 - [x] T055 [US6] Document manual local continuous-delivery activation/health/compatibility/rollback receipts in `docs/csv-mlops-delivery.md`; use verified commit/lock/image/release digests, preserve data/history, no automatic remote publish, migrations or rollback data loss; exercise on isolated temporary volume only during implementation (FR-009/015). Isolated compatible-image rollback/reactivation, backup integrity, full logical history/blob preservation and worker-down recovery passed; receipts record absent model release explicitly.
 - [ ] T056 [US6] Run the supported clean setup/container/recovery/browser checks and obtain a real second contributor's scoped reproduction in `evidence/tasks/csv-mlops-m6-reproduction.md`; distinguish standard fixture success, actual model verification, calibration evidence, skipped/unrun checks and pending human review; update `next_work.md` (FR-015, SC-006/007). Partial: workstation clean setup, fixture/browser/container/recovery checks and reproduction instructions recorded. A real second contributor's own receipt and human review are pending; SC-006 remains open.
 
+Phase 8 review (2026-12-10): T051 now includes the previously missing dependent
+container-build/recovery/browser CI job; T053's harness supports isolated CI
+projects and failure cleanup. The required T028 lane's artifact-free fixture
+preflight catches corrected warm-up/vector bugs; original-artifact verification
+remains blocked, never replaced by that preflight. Local relevant regression75
+and real container/Chrome checks pass. See
+[Phase 8 review](../../evidence/tasks/csv-mlops-phase8-review.md).
+T056/SC-006 still require a real second contributor's receipt. Hosted execution
+and trusted-runner/environment provisioning remain unverified.
+
 ## Phase 9: Cross-cutting review and handoff
 
 - [ ] T057 Re-run only appropriate final regression/build/lock/diff checks after the last changes; review all FR/SC acceptance, privacy/leakage, artifact/label gates and scope in `evidence/tasks/csv-mlops-final-review.md`; do not reopen consumed T230 evaluation (FR-001..015, SC-001..007).
