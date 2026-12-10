@@ -28,6 +28,14 @@ from fraudlens.csv_pipeline.repository import (
     RepositoryError,
 )
 from fraudlens.csv_pipeline.settings import PipelineSettings
+from fraudlens.security import (
+    InvalidMediaTypeError,
+    PayloadTooLargeError,
+    is_disallowed_binary_upload,
+    read_bounded_json,
+    require_json_content_type,
+    validate_local_host,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/api/csv-pipeline/v1', tags=['csv-pipeline'])
@@ -43,10 +51,14 @@ def _enabled(request: Request) -> tuple[PipelineSettings, CsvPipelineRepository]
     settings: PipelineSettings = request.app.state.csv_pipeline_settings
     if not settings.enabled:
         return _error(404, 'pipeline_disabled', 'CSV pipeline is disabled.')
+    if not validate_local_host(request):
+        return _error(403, 'origin_not_allowed', 'Request host is not allowed.')
     return settings, request.app.state.csv_pipeline_repository
 
 
 def _mutation_guard(request: Request, settings: PipelineSettings) -> JSONResponse | None:
+    if request.headers.get('sec-fetch-site', '').strip().lower() == 'cross-site':
+        return _error(403, 'origin_not_allowed', 'Request origin is not allowed.')
     if request.headers.get('origin') not in settings.allowed_origins:
         return _error(403, 'origin_not_allowed', 'Request origin is not allowed.')
     if request.headers.get('x-fraudlens-client') != 'csv-ui-v1':
@@ -105,6 +117,8 @@ async def upload(request: Request):
         source = b''.join(chunks)
         if not source:
             return _error(422, 'invalid_request', 'CSV upload body must not be empty.')
+        if is_disallowed_binary_upload(source):
+            return _error(415, 'unsupported_media_type', 'Upload must contain plain UTF-8 CSV text.')
         identical = repository.upload_exists_for_content(source, key)
         receipt = repository.submit_upload(source, idempotency_key=key)
     except IdempotencyConflict:
@@ -147,7 +161,9 @@ async def retry(job_id: str, request: Request):
     except ValidationError:
         return _error(422, 'invalid_request', 'Idempotency-Key is invalid.')
     try:
-        body = await request.json()
+        body = await read_bounded_json(request, 1024)
+    except PayloadTooLargeError:
+        return _error(413, 'source_too_large', 'Retry request exceeds the size limit.')
     except Exception:
         return _error(422, 'invalid_request', 'Retry body must be an empty JSON object.')
     if body != {}:
@@ -227,8 +243,10 @@ async def submit_preparation(dataset_id: str, request: Request):
     try:
         IdempotencyRequest(idempotency_key=key, request_fingerprint='0' * 64)
         UUID(dataset_id)
-        body = await request.json()
+        body = await read_bounded_json(request, 4096)
         declaration = PreparationRequestContract.model_validate(body)
+    except PayloadTooLargeError:
+        return _error(413, 'source_too_large', 'Preparation request exceeds the size limit.')
     except Exception:
         return _error(422, 'invalid_request', 'Preparation request is invalid.')
     config_digest = hashlib.sha256(
@@ -350,7 +368,7 @@ async def _submit_monitoring(request: Request, source_id: str, *, prediction: bo
         return blocked
     try:
         UUID(source_id)
-        if request.query_params or request.headers.get('content-type', '').split(';')[0] != 'application/json':
+        if request.query_params or request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
             raise ValueError('invalid monitoring request')
         body = bytearray()
         async for chunk in request.stream():
@@ -456,11 +474,16 @@ async def submit_predictions(run_id: str, request: Request):
         return blocked
     key = request.headers.get('idempotency-key', '')
     try:
+        require_json_content_type(request)
         IdempotencyRequest(idempotency_key=key, request_fingerprint='0'*64)
-        body = await request.json()
+        body = await read_bounded_json(request, 1024)
         if not isinstance(body, dict) or set(body) != {'release_id'} or not isinstance(body['release_id'], str):
             raise ValueError('closed request body required')
         receipt = repository.submit_prediction(run_id, release_id=body['release_id'], idempotency_key=key)
+    except InvalidMediaTypeError:
+        return _error(415, 'unsupported_media_type', 'Prediction request must use application/json.')
+    except PayloadTooLargeError:
+        return _error(413, 'source_too_large', 'Prediction request exceeds the size limit.')
     except ValueError as exc:
         if str(exc) == 'preparation_ineligible':
             return _error(409, 'scoring_ineligible', 'Preparation is not eligible for scoring.')

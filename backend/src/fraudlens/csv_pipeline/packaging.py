@@ -23,9 +23,13 @@ def configured_frontend() -> StaticFiles | None:
 async def frontend_response(request: Request, files: StaticFiles | None) -> Response | None:
     """Only handle otherwise-404 GET/HEAD UI paths; never replace API errors."""
     path = request.url.path.lstrip('/')
+    if '\\' in path or '\x00' in path:
+        return None
+    parts = [part for part in path.split('/') if part]
+    if any(part == '..' or part.startswith('.') for part in parts):
+        return None
     if (files is None or request.method not in {'GET', 'HEAD'}
-            or path == 'api' or path.startswith(('api/', 'docs', 'redoc', 'openapi'))
-            or any(part.startswith('.') for part in path.split('/') if part)):
+            or path == 'api' or path.startswith(('api/', 'docs', 'redoc', 'openapi'))):
         return None
     try:
         return await files.get_response(path or 'index.html', request.scope)

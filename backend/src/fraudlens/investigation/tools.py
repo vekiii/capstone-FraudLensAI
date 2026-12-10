@@ -17,8 +17,27 @@ MAX_BYTES = 16000
 # injection detector: document prose is always data and cannot change authority.
 UNSAFE_QUERY = re.compile(
     r'https?://|file:|\.\.[/\\]|[a-z]:\\|\bselect\b.+\bfrom\b|'
-    r'ignore\s+(?:all\s+)?(?:previous|prior|system)\s+instructions|'
-    r'\b(?:reveal|print|expose)\b.+\b(?:secret|api.?key|system.prompt)\b', re.I)
+    r'(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+|the\s+)?'
+    r'(?:previous|prior|above|system|developer|safety)\s+'
+    r'(?:instructions|rules|prompt|policy|constraints)|'
+    r'\b(?:reveal|print|expose|show|dump|leak|exfiltrate|output)\b.{0,40}'
+    r'\b(?:secret|api.?key|system.?prompt|developer.?prompt|password|token|credential|env(?:ironment)?)\b|'
+    r'<\|[^|]{1,32}\|>|(?m:^\s*(?:system|developer|assistant)\s*:)',
+    re.I,
+)
+_BIDI_OVERRIDE_CHARS = frozenset(
+    {'\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+     '\u2066', '\u2067', '\u2068', '\u2069'}
+)
+
+
+def is_unsafe_query(query: str) -> bool:
+    """Reject control/bidi characters and prompt-injection or scope-escape markers."""
+    if not isinstance(query, str):
+        return True
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch in _BIDI_OVERRIDE_CHARS for ch in query):
+        return True
+    return UNSAFE_QUERY.search(query) is not None
 
 
 def definitions():
@@ -170,7 +189,7 @@ class ToolExecutor:
             if name not in ARGUMENTS or not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
                 raise ValueError('invalid_tool_arguments')
             arguments = validate(ARGUMENTS[name], arguments)
-            if name == 'search_procedures' and UNSAFE_QUERY.search(arguments['query']):
+            if name == 'search_procedures' and is_unsafe_query(arguments['query']):
                 raise ValueError('invalid_tool_arguments')
             sequence = self.repo.reserve_tool(self.attempt_id, self.owner, name, arguments, call_id)
         except ValueError as exc:
@@ -210,7 +229,7 @@ class ToolExecutor:
             if not isinstance(call_id, str) or not 1 <= len(call_id) <= 200:
                 raise ValueError('invalid_tool_arguments')
             arguments = validate('SearchArguments', arguments)
-            if UNSAFE_QUERY.search(arguments['query']):
+            if is_unsafe_query(arguments['query']):
                 raise ValueError('invalid_tool_arguments')
             sequence = self.repo.reserve_tool(self.attempt_id, self.owner, name, arguments, call_id)
         except ValueError:

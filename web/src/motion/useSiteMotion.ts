@@ -26,7 +26,8 @@ export function useSiteMotion(pathname: string) {
         const anchorClick = (event: MouseEvent) => {
           const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
           if (!anchor) return;
-          const target = document.querySelector(anchor.hash);
+          const targetId = anchor.hash.slice(1);
+          const target = targetId ? document.getElementById(targetId) : null;
           if (!target) return;
           event.preventDefault();
           lenis.scrollTo(target, { duration: 3, easing: (t) => 1 - (1 - t) ** 4 });

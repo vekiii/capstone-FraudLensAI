@@ -1,8 +1,7 @@
-﻿"""Read-only knowledge API, separate from foundation error handlers."""
+"""Read-only knowledge API, separate from foundation error handlers."""
 import json
 import re
 import sqlite3
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -13,6 +12,7 @@ from fraudlens.investigation.knowledge import KnowledgeStore, KnowledgeUnavailab
 from fraudlens.investigation.models import validate
 from fraudlens.investigation.retrieval import search
 from fraudlens.investigation.settings import load_settings
+from fraudlens.security import validate_local_host, validate_mutation_origin
 
 router = APIRouter(prefix='/api/knowledge')
 investigation_router = APIRouter(prefix='/api/investigation')
@@ -38,6 +38,10 @@ def error(status, code):
 
 
 def respond(request, operation, passage_id=None):
+    try:
+        local_guard(request)
+    except RouteFailure as exc:
+        return error(exc.status, exc.code)
     try:
         allowed = {'corpus', 'retrieval', 'q'} if operation == 'search' else {'corpus'}
         if set(request.query_params) - allowed or any(len(request.query_params.getlist(k)) != 1 for k in request.query_params):
@@ -111,13 +115,10 @@ class RouteFailure(Exception):
 
 
 def local_guard(request, mutation=False):
-    host = urlsplit('http://' + request.headers.get('host', '')).hostname
-    # testserver is TestClient's in-process host; production demo is loopback only.
-    if host not in ('localhost', '127.0.0.1', '::1', 'testserver'):
+    if not validate_local_host(request):
         raise RouteFailure(403, 'forbidden_scope')
     if mutation:
-        origin = request.headers.get('origin')
-        if origin is not None and origin != f'{request.url.scheme}://{request.headers.get("host", "")}':
+        if not validate_mutation_origin(request):
             raise RouteFailure(403, 'forbidden_scope')
         if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
             raise RouteFailure(422, 'invalid_request')

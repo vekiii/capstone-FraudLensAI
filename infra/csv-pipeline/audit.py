@@ -20,9 +20,23 @@ def forbidden_path(name: str) -> bool:
             or name.lower() == '.codex/auth.json')
 
 
+_SECRET_PATTERNS = (
+    re.compile(rb'\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b'),
+    re.compile(rb'\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'),
+    re.compile(rb'\bAKIA[0-9A-Z]{16}\b'),
+    re.compile(rb'\bxox[baprs]-[A-Za-z0-9-]{10,}\b'),
+)
+
+
 def private_key_material(content: bytes) -> bool:
     return re.search(rb'^-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\r?$',
                      content, re.MULTILINE) is not None
+
+
+def secret_material(content: bytes) -> bool:
+    if private_key_material(content):
+        return True
+    return any(pattern.search(content) is not None for pattern in _SECRET_PATTERNS)
 
 
 def main() -> int:
@@ -39,7 +53,7 @@ def main() -> int:
         if path.is_file() and not path.is_symlink() and path.suffix.lower() in {
                 '.py', '.ts', '.tsx', '.js', '.json', '.yaml', '.yml', '.toml',
                 '.md', '.txt', '.pem', '.key'}:
-            violations += int(private_key_material(path.read_bytes()))
+            violations += int(secret_material(path.read_bytes()))
     subprocess.run(['git', 'check-ignore', '-q', 'data/processed/.csv-pipeline-ci-output'],
                    cwd=root, check=True)
     if violations:

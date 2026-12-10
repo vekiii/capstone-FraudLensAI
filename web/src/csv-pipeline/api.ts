@@ -91,9 +91,19 @@ function mutationHeaders(idempotencyKey: string, contentType?: string): HeadersI
   };
 }
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ALLOWED_CSV_TYPES = new Set(['', 'text/csv', 'application/vnd.ms-excel', 'text/plain']);
+
 export async function uploadCsv(file: File, idempotencyKey = key()): Promise<{ job_id: string; status: string; dataset_id: null }> {
-  if (file.type && file.type !== 'text/csv' && !file.name.toLowerCase().endsWith('.csv')) {
+  const mediaType = file.type.split(';', 1)[0].trim().toLowerCase();
+  if (!file.name.toLowerCase().endsWith('.csv') || !ALLOWED_CSV_TYPES.has(mediaType)) {
     throw new CsvPipelineApiError('unsupported_media_type');
+  }
+  if (file.size === 0) {
+    throw new CsvPipelineApiError('invalid_request');
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new CsvPipelineApiError('source_too_large');
   }
   const value = await request('/uploads', {
     method: 'POST',

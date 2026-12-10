@@ -63,6 +63,8 @@ class BlobStore:
         temporary: Path | None = None
 
         try:
+            if target.is_symlink():
+                raise BlobIntegrityError('blob target must not be a symlink')
             if target.exists():
                 existing = self.read(digest)
                 if existing != data:
@@ -77,6 +79,16 @@ class BlobStore:
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            if os.name != 'nt':
+                for directory in (staging, target.parent):
+                    try:
+                        os.chmod(directory, 0o700)
+                    except OSError:
+                        pass
+                try:
+                    os.chmod(temporary, 0o600)
+                except OSError:
+                    pass
             try:
                 os.replace(temporary, target)
             except OSError:
@@ -102,8 +114,15 @@ class BlobStore:
     def read(self, digest: str) -> bytes:
         path = self.path_for(digest)
         try:
-            value = path.read_bytes()
-        except OSError as exc:
+            if path.is_symlink():
+                raise BlobIntegrityError('blob is unavailable')
+            resolved = path.resolve(strict=True)
+            if not resolved.is_relative_to(self.root) or not resolved.is_file():
+                raise BlobIntegrityError('blob is unavailable')
+            value = resolved.read_bytes()
+        except BlobIntegrityError:
+            raise
+        except (OSError, RuntimeError) as exc:
             raise BlobIntegrityError('blob is unavailable') from exc
         if hashlib.sha256(value).hexdigest() != digest:
             raise BlobIntegrityError('blob bytes do not match their address')

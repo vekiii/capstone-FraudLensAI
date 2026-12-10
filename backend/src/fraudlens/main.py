@@ -1,5 +1,6 @@
 """Local case API and opt-in read-only model assessment."""
 import logging
+import os
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
@@ -37,6 +38,7 @@ from fraudlens.scoring.model_scorer import (
     ModelUnavailable,
     valid_canonical_id,
 )
+from fraudlens.security import SecurityMiddleware, SlidingWindowRateLimiter
 from fraudlens.settings import Settings, load_settings
 from fraudlens.simulation.api import router as simulation_router
 from fraudlens.training.results import ResultsNotAuthorized, ResultsService, ResultsUnavailable
@@ -90,8 +92,18 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
                feature_store: FeatureStore | None = None,
                results_service: ResultsService | None = None,
                eda_service: EdaService | None = None,
-               csv_pipeline_settings=None) -> FastAPI:
-    app = FastAPI(title='FraudLens AI')
+               csv_pipeline_settings=None,
+               rate_limiter: SlidingWindowRateLimiter | None = None) -> FastAPI:
+    enable_docs = os.environ.get('FRAUDLENS_ENABLE_API_DOCS', '').strip().lower() in {'1', 'true'}
+    app = FastAPI(
+        title='FraudLens AI',
+        docs_url='/docs' if enable_docs else None,
+        redoc_url='/redoc' if enable_docs else None,
+        openapi_url='/openapi.json' if enable_docs else None,
+    )
+    limiter = rate_limiter or SlidingWindowRateLimiter.from_env()
+    app.state.rate_limiter = limiter
+    app.add_middleware(SecurityMiddleware, rate_limiter=limiter)
     from fraudlens.csv_pipeline.packaging import configured_frontend, frontend_response
 
     frontend = configured_frontend()

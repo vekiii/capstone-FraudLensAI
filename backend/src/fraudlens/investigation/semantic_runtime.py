@@ -10,6 +10,7 @@ from fraudlens.investigation.retrieval_semantic_v6 import (
     project_selection,
     request_payload,
 )
+from fraudlens.investigation.tools import is_unsafe_query
 
 
 def runtime_revision():
@@ -70,6 +71,8 @@ class SemanticSearchService:
         if not self.settings.enabled or not self.settings.semantic_retrieval or self.settings.provider != 'openai':
             raise ValueError('semantic_unavailable')
         query = validate('SearchArguments', dict(query=query))['query']
+        if is_unsafe_query(query):
+            raise ValueError('invalid_request')
         corpus = corpus or self.knowledge.latest('corpus')
         if corpus != self.knowledge.latest('corpus'):
             raise ValueError('stale_snapshot')
