@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from urllib.parse import unquote
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -120,7 +121,11 @@ async def upload(request: Request):
         if is_disallowed_binary_upload(source):
             return _error(415, 'unsupported_media_type', 'Upload must contain plain UTF-8 CSV text.')
         identical = repository.upload_exists_for_content(source, key)
-        receipt = repository.submit_upload(source, idempotency_key=key)
+        filename = request.headers.get('x-upload-filename')
+        if filename is not None:
+            from fraudlens.coverage.models import safe_label
+            filename = safe_label(unquote(filename, errors='strict'), 180)
+        receipt = repository.submit_upload(source, idempotency_key=key, filename=filename)
     except IdempotencyConflict:
         return _error(409, 'idempotency_conflict', 'Idempotency-Key is bound to different content.')
     except QueueCapacityError:

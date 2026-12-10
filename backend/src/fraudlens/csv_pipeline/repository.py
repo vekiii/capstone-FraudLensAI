@@ -151,8 +151,12 @@ class CsvPipelineRepository:
         schema_version: str = 'csv-transactions-v1',
         cleaning_version: str = 'csv-cleaning-v1',
         now_utc: datetime | None = None,
+        filename: str | None = None,
     ) -> JobContract:
         self._require_initialized()
+        if filename is not None:
+            from fraudlens.coverage.models import safe_label
+            filename = safe_label(filename, 180)
         if not isinstance(source_bytes, bytes):
             raise TypeError('source input must be bytes')
         UploadLimits(source_bytes=len(source_bytes), source_records=0, fields=())
@@ -232,6 +236,10 @@ class CsvPipelineRepository:
                         created,
                         created,
                     ),
+                )
+                connection.execute(
+                    'INSERT INTO coverage_upload_metadata(job_id,filename,user_id,actor_kind) '
+                    "VALUES (?,?,NULL,'unknown')", (str(job_id), filename),
                 )
                 connection.commit()
         except sqlite3.IntegrityError:

@@ -121,6 +121,8 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
         repository.initialize()
         app.state.csv_pipeline_repository = repository
     app.include_router(csv_pipeline_router)
+    from fraudlens.coverage.api import router as coverage_router
+    app.include_router(coverage_router)
     from fraudlens.bridge_api import router as model_case_router
     app.include_router(model_case_router)
     app.include_router(knowledge_router)
