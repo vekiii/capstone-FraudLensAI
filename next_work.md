@@ -1,3 +1,30 @@
+## Cases: model findings, related alerts, RAG explanation - 2026-12-10
+
+Branch `feature/csv-mlops-pipeline` (Feature 009 and the security hardening are
+committed there; the Feature 009 section below names an older branch). The Cases page
+now has a `MODEL-GENERATED` findings block (scope, score, flagging reasons from the
+scorer's own explanation items), an on-demand *Related alerts* check (other listed
+alerts sharing an account, max 25 lookups) and a collapsed `RAG-SUPPORTED` *RAG
+Explanation* that runs a read-only keyword search of the reviewed corpus using terms
+derived from the case's own fields, with highlighted exact sentences and provenance
+(title, version, origin, section, reviewer, source link). No provider call, no backend,
+contract or schema change. See [guide](docs/cases-rag-explanation.md),
+[receipt](evidence/tasks/cases-rag-explanation.md) and
+[request](prompts/development/2026-12-10-cases-rag-explanation.md).
+
+Verification: **372 web tests passed (26 files)** incl. 7 new in
+`web/tests/cases-insights.test.tsx`; typecheck and production build passed. Live check:
+after `prepare-knowledge` and an API restart with `INVESTIGATION_ENABLED=true`, the real
+`/api/knowledge/documents` and `/search` returned 4 sourced passages for CASE-001's
+derived query through the Vite proxy. **Not done:** real-browser/visual and screen-reader
+review (Chrome was unavailable to the browser tool), no retrieval-quality evaluation, no
+dataset-mode run. Corpus is small and partly simulated, so many cases return the same
+general passages. `Cases.tsx` now statically imports `investigation/api` (Vite notes the
+lazy import in `InvestigationPanel` no longer splits it; Cases chunk is ~42 kB).
+
+**One concrete next step:** open `/cases` in a real browser (desktop and mobile), expand
+both sections and review contrast, keyboard operation and overflow.
+
 ## Feature 009 Data Coverage & Upload History - 2026-12-10
 
 Implemented `/coverage` on `feature/document-provenance-overview`, based on the
