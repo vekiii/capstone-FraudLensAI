@@ -1,6 +1,6 @@
-# Planned validation quickstart
+# Validation quickstart and planning snapshot
 
-These are future implementation/verification instructions. The CSV CLI/routes/tests/container files do not yet exist. No command below was run as an application check during planning. Run from repository root on `feature/csv-mlops-pipeline` with supported Python3.14/Node24/uv and Docker only for M6.
+The instructions below originated during planning on 2026-12-07; no application checks ran during that planning step. As of 2026-12-10, the CSV CLI/routes/tests/container files exist and scoped local fixture checks have run. Use [the delivery runbook](../../docs/csv-mlops-delivery.md) and [final review](../../evidence/tasks/csv-mlops-final-review.md) for executed commands and limits. Operator calibration/performance execution, actual model and human gates remain open in tasks.md. Run from repository root on `feature/csv-mlops-pipeline` with supported Python3.14/Node24/uv and Docker only for M6.
 
 ## Feature selection and planning inspection
 

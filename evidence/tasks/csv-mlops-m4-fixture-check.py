@@ -2,7 +2,8 @@
 
 Run from repository root with PYTHONPATH=backend/src using the locked runtime.
 Only coefficient mapping is fitted. These results are software checks, not
-effectiveness measurements. The publication probe reports the known T042 defect.
+effectiveness measurements. The publication probe checks serialization only;
+authorized publication and actual dataset execution are separate gates.
 """
 from __future__ import annotations
 

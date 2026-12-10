@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
 import sqlite3
 from collections import Counter
@@ -14,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Sequence
 from uuid import UUID, uuid4
+
+from pydantic import ValidationError
 
 from fraudlens.csv_pipeline.blobs import BlobStore
 from fraudlens.csv_pipeline.contracts import (
@@ -31,6 +32,7 @@ from fraudlens.csv_pipeline.contracts import (
     RowOutcomeKind,
     UploadLimits,
 )
+from fraudlens.csv_pipeline.evaluation_report import FrozenEvaluationReportV1
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / 'migrations' / 'csv_pipeline'
 _DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
@@ -1985,42 +1987,11 @@ class CsvPipelineRepository:
 
 
 def _safe_evaluation_json(report: dict[str, object]) -> str:
-    """Serialize only the fixed aggregate report shape; never persist row data."""
-    allowed = {
-        'report_type', 'protocol_id', 'authorization_ref', 'support', 'metrics',
-        'eligible_count', 'positive_count', 'negative_count', 'prevalence',
-        'raw_threshold', 'classification_policy', 'raw', 'calibrated',
-        'brier', 'log_loss', 'average_precision', 'average_precision_undefined_reason',
-        'roc_auc', 'roc_auc_undefined_reason', 'precision', 'precision_undefined_reason',
-        'recall', 'recall_undefined_reason', 'f1', 'f1_undefined_reason',
-        'confusion', 'true_positive', 'false_positive', 'true_negative', 'false_negative',
-        'decision_threshold', 'decision_source', 'reliability_bins', 'bin_index',
-        'lower_inclusive', 'upper_exclusive', 'count', 'mean_predicted',
-        'observed_positive_rate', 'base_hashes_before', 'base_hashes_after',
-        'candidate', 'eligible', 'reasons', 'automatic_promotion',
-        'activation_required', 'labels_included', 'membership_ids_included',
-        'calibrator_fit', 'integrity_verified', 'isolation_verified', 'converged', 'a',
-        'raw_brier', 'calibrated_brier', 'raw_log_loss', 'calibrated_log_loss',
-    }
-    if not isinstance(report, dict):
-        raise ValueError('evaluation report must be an aggregate object')
-    def validate(value: object) -> None:
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key not in allowed:
-                    raise ValueError('evaluation report contains an unapproved field')
-                validate(item)
-        elif isinstance(value, list):
-            for item in value:
-                validate(item)
-        elif isinstance(value, float) and not math.isfinite(value):
-            raise ValueError('evaluation report contains a nonfinite value')
-        elif isinstance(value, (str, int, float, bool)) or value is None:
-            if isinstance(value, str) and len(value) > 256:
-                raise ValueError('evaluation report string field is too long')
-        else:
-            raise ValueError('evaluation report contains an unsupported value')
-    validate(report)
+    """Validate contract v1 before canonical serialization; never echo inputs."""
+    try:
+        FrozenEvaluationReportV1.model_validate(report)
+    except ValidationError:
+        raise ValueError('evaluation report contains an unapproved field or invalid aggregate value') from None
     return json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
 

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fraudlens.csv_pipeline.blobs import BlobStore
+from fraudlens.csv_pipeline.evaluation import evaluate_frozen_predictions
 from fraudlens.csv_pipeline.inference import score_prepared_batch
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository, RepositoryError
 from fraudlens.main import create_app
@@ -121,7 +122,12 @@ def test_calibration_release_activation_and_rollback_are_revisioned(tmp_path):
         protocol_id=protocol.protocol_id, authorization_ref=authorization["reference"])
     repository.complete_calibration_evaluation(
         attempt_id=attempt["attempt_id"], evaluation_id="t042-evaluation",
-        report={"candidate": {"eligible": True}, "metrics": {"eligible_count": 1000}},
+        report=evaluate_frozen_predictions(
+            labels=[0, 1] * 500, raw_scores=[0.1, 0.8] * 500,
+            calibrated_scores=[0.1, 0.8] * 500,
+            base_hashes_before={"model": model_digest, "manifest": manifest_digest},
+            base_hashes_after={"model": model_digest, "manifest": manifest_digest},
+        ),
     )
 
     coefficient_bytes, coefficient_manifest = b'{"synthetic":"coefficients"}', b'{"synthetic":"manifest"}'

@@ -3,7 +3,7 @@
 **Feature Branch**: `feature/csv-mlops-pipeline`
 **Feature Directory**: `specs/008-csv-mlops-pipeline`
 **Created**: 2026-12-07
-**Status**: Specified for planning; application implementation not started
+**Status (2026-12-10)**: Operational fixture slices implemented; final review and convergence handoff recorded. Actual-model/calibration and remaining execution/human gates remain open in tasks.md and next_work.md. Normative requirements below remain unchanged.
 **Input**: [Original request](../../prompts/development/2026-12-07-csv-mlops-pipeline-planning.md)
 
 ## Context and Scope

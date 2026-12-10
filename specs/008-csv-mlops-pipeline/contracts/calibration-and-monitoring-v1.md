@@ -10,6 +10,18 @@ Minimum fit and eval support independently: >=1000 eligible target rows, >=20 po
 
 ## Fixed algorithm and report
 
+Storage implementation of this v1 contract is `FrozenEvaluationReportV1` in
+`csv_pipeline/evaluation_report.py`. New calibration publication requires the
+complete aggregate shape (counts, both metric sets and ten bins, candidate,
+unchanged base hashes and explicit activation rule); a bare eligibility flag is
+insufficient. Base hash receipts have required `model` and optional `manifest`,
+`feature`, `environment` SHA-256 fields. Unknown fields at every nesting level,
+row membership, labels, paths and free-text reasons are rejected. The public API
+omits base hashes and authorization references. Existing stored reports are not
+rewritten. These structural checks do not establish data independence or a
+verified fit; the restricted operator executor and actual data gates remain
+required separately.
+
 Mapping `x=logit(clip(raw,1e-12,1-1e-12))`, `p=sigmoid(a*x+b)`. Fit existing sklearn LogisticRegression with C=1e6, lbfgs, max_iter1000, tol1e-8, class_weight=None, fit_intercept=True, random_state42. Only fit partition supplies x/y. Finite a,b and a>0, successful convergence, unchanged base hashes and matching environment are mandatory. Store coefficient/epsilon/config JSON with independent manifest digest; no executable pickle/joblib. Stable sigmoid evaluation avoids exponential overflow.
 
 Compute raw and calibrated Brier (mean squared error), log loss (probabilities clipped using same epsilon), AP, ROC AUC, precision/recall/F1 and confusion counts. Raw review threshold remains `0.2489517623052024`; calibrated classification metrics use the SAME raw-selected decisions, explicitly labeled policy-preserving, not calibrated p>=0.5. Also store prevalence, eligible/excluded counts, positive/negative counts, threshold/method and partition/time coverage. Undefined metric is null plus reason; never substitute zero.

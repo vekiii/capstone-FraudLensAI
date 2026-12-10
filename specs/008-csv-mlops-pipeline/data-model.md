@@ -1,6 +1,6 @@
 # Data model and invariants
 
-All new storage is in dedicated pipeline SQLite and immutable local blobs. This is a design, not an executed migration. Closed schemas reject extra fields; DB foreign keys/unique constraints mirror application validation. Exact transaction fields follow [CSV contract](contracts/csv-and-quality-v1.md); API shapes follow [HTTP contract](contracts/api-v1.md).
+All new storage is in dedicated pipeline SQLite and immutable local blobs. This document defines the design invariants. Scoped local migrations now exist and were exercised on isolated fixture databases/volumes; see execution evidence, not this design document, for verification scope. Closed schemas reject extra fields; DB foreign keys/unique constraints mirror application validation. Exact transaction fields follow [CSV contract](contracts/csv-and-quality-v1.md); API shapes follow [HTTP contract](contracts/api-v1.md).
 
 ## Shared scalar constraints
 

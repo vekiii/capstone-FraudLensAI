@@ -1,5 +1,10 @@
 # Feature 008 final review and convergence handoff
 
+Follow-up, 2026-12-10: F01 (aggregate publication) and F12 (stale status
+summaries) are resolved in [the fix receipt](csv-mlops-final-review-fixes.md).
+The assessment and results below retain their original review-time scope.
+T060-T069 and the associated original incomplete tasks remain open.
+
 Date: 2026-12-10, Europe/Budapest. Scope: T057/T058, not a declaration that the
 whole feature or its actual model/calibration capabilities are complete.
 Request: [original development prompt](../../prompts/development/2026-12-10-csv-mlops-phase9-review.md).

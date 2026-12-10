@@ -4,6 +4,15 @@
 **Baseline**: local main `156e25b524f035522c228d64ce824065c3890939`
 **Input**: `/specs/008-csv-mlops-pipeline/spec.md`
 
+## Execution status (2026-12-10)
+
+This plan preserves its 2026-12-07 design and planning-time statements. The
+operational fixture slices now exist, with local runtime/container/browser
+receipts. The sections labeled proposed/future and the constitution table below
+are planning snapshots. Current completion and remaining operator execution,
+actual-model/calibration and human gates are tracked in tasks.md, next_work.md
+and the final review; design intent alone is not an execution receipt.
+
 ## Summary
 
 Extend the existing Data page with CSV upload, durable row quality reports, preparation, verified frozen-model batch inference and stored lineage. Add local model/calibrator versioning, strictly independent score calibration/evaluation and batch monitoring. Start with a complete upload-to-quality journey requiring no model. Use local SQLite/files and one worker; exclude Kafka, Spark, Kubernetes and distributed services.

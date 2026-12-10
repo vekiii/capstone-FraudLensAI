@@ -1,3 +1,36 @@
+## Feature 008 final-review fixes: T059/T070 complete - 2026-12-10
+
+Resolved F01 aggregate evaluator/storage/API rejection and F12 stale progress
+summaries. Full reports now pass a closed nested v1 contract with fixed policy,
+minimum support, denominators/bins, digest and no-promotion checks; row/path/
+unknown/misplaced values are rejected. Invented eligible and rejected reports
+publish once, survive reopen and return safely through the real API. The actual
+web decoder accepted a 1,000-row invented API projection. Existing stored history
+is readable and unchanged. No dependencies, locks or schema changed.
+
+Verification: intended RED **1 failed/18 passed** at the expected hash-receipt
+rejection; focused GREEN **58 passed**; final **457 backend passed**, **353 web
+passed**, production build/typecheck, strict browser harness TypeScript, Ruff,
+offline lock consistency, unchanged project/lock hashes and privacy/diff checks.
+No new real-browser/container/image/recovery/rollback execution; prior receipts
+retain their source/image scope. See [fix receipt](evidence/tasks/csv-mlops-final-review-fixes.md)
+and [updated final review](evidence/tasks/csv-mlops-final-review.md).
+
+**10 convergence tasks remain open (T060-T069)**, alongside their original
+incomplete tasks: restricted calibrate/evaluate and delayed-label execution,
+original artifacts/native parity, actual score/lineage/release checks, B2 owner
+manifests/authorization and real calibration, full monitoring/browser/resource
+observations, real second contributor and hosted/trusted CI. Candidate receipt
+assurances remain a T060 issue; structural validation does not prove verified
+fitting/independence. T042/T044/T049 stay open. Human review remains pending.
+No real labels, original detector, reused validation or consumed T230 was opened;
+only isolated invented state/authorizations were exercised. No remote publish,
+workflow dispatch, production migration, activation or push.
+
+**One concrete next step:** implement T060 with invented RED/GREEN cases for
+restricted authorization/hash/isolation and recovery of the same frozen attempt;
+keep actual execution blocked until owner/artifact gates pass.
+
 ## Feature 008 Phase 9 review complete; 12 convergence tasks open - 2026-12-10
 
 T057/T058 are complete as review and handoff work. Assessed all 15 FRs, 7 SCs,

@@ -1,6 +1,6 @@
 # Proposed architecture and stage lifecycle
 
-All components below are design targets, not implemented functionality.
+This architecture was designed on 2026-12-07. As of 2026-12-10, operational fixture slices exist; the diagram remains the intended lifecycle, not proof that every capability is complete. See tasks.md and the final review for implemented boundaries and outstanding operator, actual-model/calibration and human gates.
 
 ```mermaid
 flowchart LR
