@@ -47,9 +47,16 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   useEffect(() => {
     if (!runId) return;
     let live = true;
-    void getPreparation(runId).then(async (value) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = Date.now() + 120_000;
+    const load = () => void getPreparation(runId).then(async (value) => {
       if (!live) return;
       setRun(value);
+      if (value.status === 'queued' || value.status === 'running') {
+        if (Date.now() >= deadline) setError('Preparation has not completed within the 120-second stage deadline. No partial features or scores are displayed.');
+        else timer = setTimeout(load, 1000);
+        return;
+      }
       if (value.status === 'complete' || value.status === 'incomplete') {
         const page = await getFeaturePage(runId, 0, PAGE_SIZE);
         if (live) setFeatures(page);
@@ -73,7 +80,8 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
         }
       }
     }).catch((cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : 'Preparation could not be loaded.'); });
-    return () => { live = false; };
+    load();
+    return () => { live = false; if (timer) clearTimeout(timer); };
   }, [runId, predictionRunId, releaseId]);
 
   async function prepare() {
@@ -147,9 +155,10 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
     {run && <div aria-live="polite">
       <h3>Coverage declaration</h3><p>{run.coverage.coverage_start_utc} through {run.coverage.coverage_end_utc}; continuous coverage: {run.coverage.continuous ? 'confirmed' : 'not confirmed'}.</p>
       <p>{run.counts.accepted_count} accepted; {run.counts.rejected_count} rejected; {run.counts.feature_count} features; {run.counts.warmup_count} warm-up; {run.counts.scoreable_count} scoreable.</p>
-      {run.counts.scoreable_count === 0 && <p>0 predictions during warm-up. The first 24 hours are retained for inspection and are not scored.</p>}
+      {(run.status === 'queued' || run.status === 'running') && <p role="status">Preparing features; waiting for the worker. No partial features or scores are displayed.</p>}
+      {run.status === 'complete' && run.counts.scoreable_count === 0 && <p>0 predictions during warm-up. The first 24 hours are retained for inspection and are not scored.</p>}
       {features && <><h4>Prepared source records</h4><div className="table-scroll"><table><caption>Prepared source records</caption><thead><tr><th scope="col">Source row</th><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Feature status</th><th scope="col">Feature values</th></tr></thead><tbody>{features.items.map((item) => <tr key={`${item.record_number}-${item.event_id}`}><th scope="row">{item.record_number}</th><td>{item.event_id}</td><td>{item.occurred_at_utc}</td><td>{item.warmup ? 'Warm-up; no prediction' : item.is_scoreable ? 'Scoreable feature' : 'Not scoreable'}</td><td><details><summary>View 11 features</summary><dl>{Object.entries(item.features).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl></details></td></tr>)}</tbody></table></div><nav aria-label="Prepared record pages"><button type="button" disabled={busy || features.offset === 0} onClick={() => void pageFeatures(Math.max(0, features.offset - features.limit))}>Previous records</button><span>{features.total ? features.offset + 1 : 0}–{Math.min(features.offset + features.items.length, features.total)} of {features.total}</span><button type="button" disabled={busy || features.offset + features.limit >= features.total} onClick={() => void pageFeatures(features.offset + features.limit)}>Next records</button></nav></>}
-      {ineligible && <p>Preparation is incomplete; scoring is blocked. Rows and feature records remain available for inspection.</p>}
+      {ineligible && run.status !== 'queued' && run.status !== 'running' && <p>Preparation is incomplete; scoring is blocked. Rows and feature records remain available for inspection.</p>}
       {!effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <p>{releaseBlockMessage}</p>}
       {effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <button type="button" onClick={() => void score()} disabled={busy}>Request raw model scores</button>}
     </div>}

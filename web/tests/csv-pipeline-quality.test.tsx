@@ -253,6 +253,29 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it('opens a saved quality job explicitly after reopening without uploading again', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith(`/jobs/${job.job_id}`)) return jsonResponse({ ...job, status: 'succeeded', dataset_id: report.dataset_id, counts: report.counts });
+      if (url.endsWith('/quality')) return jsonResponse(report);
+      if (url.includes('/rows')) return jsonResponse(rowPage);
+      throw new Error(`Unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const app = renderDataPage();
+    const input = app.querySelector<HTMLInputElement>('#csv-saved-job');
+    expect(input, 'saved quality job lookup is missing').not.toBeNull();
+    if (!input) return;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, job.job_id);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await settle();
+    expect(app.textContent).toContain('1 accepted, 1 rejected');
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/uploads'))).toBe(true);
+  });
+
   it('starts fresh after reopening instead of restoring a successful report', async () => {
     window.localStorage.setItem('fraudlens.csvPipeline.lastJobId', job.job_id);
     const fetchMock = vi.fn();

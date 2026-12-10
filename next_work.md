@@ -1,3 +1,34 @@
+## Feature 008 T054/T055 verified; T056 peer receipt pending — 2026-12-10
+
+Added a bounded real Chrome/CDP fixture journey without new dependencies. It
+passed upload/exact quality counts, explicit stored-quality lookup after reload,
+clean preparation (1 warm-up/2 scoreable), blocked actual scoring, empty lineage,
+calibration unavailable and worker-backed monitoring/operations. The journey
+exposed missing preparation polling; intended RED then bounded-poll GREEN fixes
+it. Web suite: **353 passed**; CSV backend fixtures: **373 passed**; full backend:
+**1779 passed, 2 existing skips** (frozen model/reports absent; Windows symlink).
+The actual-model module was explicitly excluded and remains unverified. App build,
+strict browser TypeScript, delivery-harness Ruff and privacy audit passed.
+
+[Manual local delivery](docs/csv-mlops-delivery.md) and the isolated drill verify
+identical migration files/applied inventory, backup integrity, worker-down queue
+recovery, healthy prior-image rollback and candidate reactivation preserving the
+complete logical DB history and blob hashes. Only project csv-t054-t056 on
+18081 was exercised; containers stopped, temporary volume and backup retained.
+Locks unchanged; inspected image/lock/source digests and actual receipts are in
+[M6 reproduction evidence](evidence/tasks/csv-mlops-m6-reproduction.md).
+
+T054/T055 are complete for the fixture capability. T056 remains partial: a real
+second contributor's scoped run plus human review are pending. Actual scores,
+populated prediction lineage, model/calibration verification and T050's browser
+stable/shift drill remain unverified. No original model/real labels read, remote
+publish, user-state migration or data deletion occurred. Prior model/B2/T042/T049 gates
+remain open.
+
+**One concrete next step:** obtain a second human contributor's own clean-setup,
+upload/reload/restart receipt using the documented scope; append it to M6 evidence
+before closing T056/SC-006.
+
 ## Feature 008 T051–T053 implemented and locally verified — 2026-12-10
 
 Fixture CI, a separate main-only trusted original-model workflow, private/generated

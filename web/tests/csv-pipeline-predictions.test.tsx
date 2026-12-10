@@ -33,10 +33,48 @@ afterEach(() => { if (root) act(() => root?.unmount()); root = undefined; docume
 const jsonResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 
 describe('CSV preparation and prediction UI (T026 RED)', () => {
+  it('polls an asynchronous preparation until stored features are published', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads = 0;
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/features')) return jsonResponse({ items: [], total: 0, offset: 0, limit: 100 });
+        if (url.endsWith('/releases')) return jsonResponse({ releases: [], active_csv_release_id: null, model_ready: false, integrity_status: 'no_active_release', reason: 'NO_ACTIVE_RELEASE' });
+        reads += 1;
+        return jsonResponse(reads === 1 ? { ...run, status: 'queued', scoring_eligible: false, feature_digest: null, counts: { ...run.counts, feature_count: 0, scoreable_count: 0, warmup_count: 0 } } : run);
+      }));
+      const node = render({ datasetId: null, runId: run.run_id });
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(node.textContent).toContain('Prepared source records');
+      expect(reads).toBe(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('decodes explicit coverage and eligibility while rejecting open or malformed declarations', () => {
     expect(decodePreparationRun(run)).toMatchObject({ scoring_eligible: true, coverage: { continuous: true } });
     expect(() => decodePreparationRun({ ...run, unexpected: true })).toThrow();
     expect(() => decodePreparationRun({ ...run, coverage: { ...run.coverage, continuous: 'yes' } })).toThrow();
+  });
+
+  it('bounds preparation polling and cancels scheduled reads after unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(async () => jsonResponse({ ...run, status: 'running', scoring_eligible: false }));
+      vi.stubGlobal('fetch', fetchMock);
+      const node = render({ datasetId: null, runId: run.run_id });
+      await act(async () => { await Promise.resolve(); });
+      expect(node.textContent).toContain('Preparing features');
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(node.textContent).toContain('120-second stage deadline');
+      const reads = fetchMock.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(fetchMock.mock.calls.length).toBe(reads);
+      act(() => root!.unmount()); root = undefined;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(fetchMock.mock.calls.length).toBe(reads);
+    } finally { vi.useRealTimers(); }
   });
 
   it('declares the full coverage interval and does not request predictions for warm-up-only data', async () => {

@@ -24,6 +24,7 @@ function failureText(job: CsvJob): string {
 
 export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: string, rejectedCount: number) => void }) {
   const [jobId, setJobId] = useState<string | null>(null);
+  const [savedJobId, setSavedJobId] = useState('');
   const [job, setJob] = useState<CsvJob | null>(null);
   const [quality, setQuality] = useState<QualityReport | null>(null);
   const [rows, setRows] = useState<CsvRowPage | null>(null);
@@ -125,6 +126,18 @@ export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: 
     <p>Upload a synthetic transaction CSV to validate and clean rows. This quality report does not run fraud scoring.</p>
     <label htmlFor="csv-quality-upload">Choose a CSV file</label>
     <input id="csv-quality-upload" type="file" accept=".csv,text/csv" onChange={onFile} disabled={busy} />
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const id = savedJobId.trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+      setQuality(null); setRows(null); setJob(null); setError(null);
+      setJobId(id); setRefresh(value => value + 1);
+    }}>
+      <label htmlFor="csv-saved-job">Saved quality job ID</label>{' '}
+      <input id="csv-saved-job" value={savedJobId} maxLength={36} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" onChange={event => setSavedJobId(event.target.value)} />{' '}
+      <button type="submit" disabled={busy}>Open saved quality job</button>
+    </form>
+    {jobId && <p>Save this quality job ID to reopen its stored results: <code>{jobId}</code></p>}
     <div aria-live="polite" aria-atomic="true" className="csv-job-status">{progress}</div>
     {error && <p role="alert">{error}</p>}
     {job && <p>Job status: {job.status}{job.attempt > 0 ? ` · attempt ${job.attempt}` : ''}</p>}
