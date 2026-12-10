@@ -111,6 +111,7 @@ export async function uploadCsv(file: File, idempotencyKey = key()): Promise<{ j
       ...mutationHeaders(idempotencyKey, 'text/csv'),
       'X-CSV-Schema': 'csv-transactions-v1',
       'X-Synthetic-Data': 'true',
+      'X-Upload-Filename': encodeURIComponent(file.name),
     },
     body: file,
   });

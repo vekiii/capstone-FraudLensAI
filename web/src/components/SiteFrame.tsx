@@ -10,6 +10,7 @@ import { SiteDataContext, loadShowcaseData, type ShowcaseData } from "../site-da
 const links = [
   ["/", "Overview"],
   ["/data", "Data & model"],
+  ["/coverage", "Data coverage"],
   ["/rag", "RAG"],
   ["/live", "Live demo"],
   ["/cases", "Cases"],

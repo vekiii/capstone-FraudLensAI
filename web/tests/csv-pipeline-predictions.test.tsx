@@ -47,7 +47,7 @@ describe('CSV preparation and prediction UI (T026 RED)', () => {
       const node = render({ datasetId: null, runId: run.run_id });
       await act(async () => { await Promise.resolve(); });
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-      expect(node.textContent).toContain('Prepared source records');
+      expect(node.textContent).toContain('Prepared records over time');
       expect(reads).toBe(2);
     } finally { vi.useRealTimers(); }
   });

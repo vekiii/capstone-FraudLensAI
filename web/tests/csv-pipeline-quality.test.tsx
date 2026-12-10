@@ -149,6 +149,7 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     expect(headers.get('x-csv-schema')).toBe('csv-transactions-v1');
     expect(headers.get('x-synthetic-data')).toBe('true');
     expect(headers.get('x-fraudlens-client')).toBe('csv-ui-v1');
+    expect(headers.get('x-upload-filename')).toBe('transactions.csv');
     expect(headers.get('idempotency-key')).toMatch(/^[\x20-\x7e]{1,128}$/);
   });
 
@@ -162,7 +163,8 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     selectFile(uploadInput(app));
     await settle();
     expect(app.querySelector('[aria-live="polite"]')?.textContent).toBe('Processing');
-    expect(app.textContent).toContain('Job status: running');
+    expect(app.querySelector('.csv-job-status')?.getAttribute('aria-busy')).toBe('true');
+    expect(app.querySelector('.csv-job-id')?.textContent).toContain(job.job_id);
   });
 
   it('shows an explicit empty quality report without inventing rows', async () => {
@@ -183,10 +185,10 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     const app = renderDataPage();
     selectFile(uploadInput(app));
     await settle();
-    expect(app.textContent).toContain('Quality report');
-    expect(app.textContent).toContain('No rows were present');
+    expect(app.textContent).toContain('Dataset validation');
+    expect(app.textContent).toContain('No transaction rows were present');
     expect(app.textContent).toContain('No rows on this page');
-    expect(app.textContent).toContain('0 accepted, 0 rejected, 0 duplicates');
+    expect([...app.querySelectorAll('.csv-stat-card strong')].map(card => card.textContent)).toEqual(['0', '0', '0', '0']);
   });
 
   it('shows a completed partial-quality report and fetches additional rows on pagination', async () => {
@@ -206,10 +208,12 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     const app = renderDataPage();
     selectFile(uploadInput(app));
     await settle();
-    expect(app.textContent).toContain('Quality report');
-    expect(app.textContent).toContain('Partial quality');
-    expect(app.textContent).toContain('model scoring eligibility has not been evaluated');
-    expect(app.textContent).toContain('INVALID_AMOUNT_RECEIVED: 1');
+    expect(app.textContent).toContain('Dataset validation');
+    expect(app.textContent).toContain('1 rejected rows need attention');
+    expect(app.textContent).toContain('Model scoring eligibility has not been evaluated');
+    expect(app.querySelector('.csv-reason-chip')?.textContent).toBe('invalid amount received 1');
+    expect([...app.querySelectorAll('.csv-stat-card strong')].map(card => card.textContent)).toEqual(['1', '1', '0', '2']);
+    expect(app.querySelector('tr.csv-row-rejected')).not.toBeNull();
     const next = app.querySelector<HTMLButtonElement>('nav[aria-label="CSV result pages"] button:last-child');
     expect(next).not.toBeNull();
     await act(async () => next!.click());
@@ -241,7 +245,7 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     await act(async () => retry!.click());
     await settle();
     expect(fetchMock.mock.calls.some(([input, init]) => String(input).endsWith(`/jobs/${job.job_id}/retry`) && init?.method === 'POST')).toBe(true);
-    expect(app.textContent).toContain('Quality report');
+    expect(app.textContent).toContain('Dataset validation');
     const pagination = app.querySelector('nav[aria-label="CSV result pages"]');
     expect(pagination?.querySelectorAll('button').length).toBe(2);
     const previous = pagination?.querySelector<HTMLButtonElement>('button:first-child');
@@ -272,7 +276,7 @@ describe('CSV upload and quality UI (T014 RED)', () => {
     });
     act(() => input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     await settle();
-    expect(app.textContent).toContain('1 accepted, 1 rejected');
+    expect([...app.querySelectorAll('.csv-stat-card strong')].map(card => card.textContent)).toEqual(['1', '1', '0', '2']);
     expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/uploads'))).toBe(true);
   });
 

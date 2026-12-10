@@ -367,3 +367,65 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   .risk-workspace { padding: 1rem; }
   .risk-workspace form { grid-template-columns: minmax(0, 1fr); }
 }
+/* Upload provenance and explicit period coverage workspace. */
+.coverage-hero h1 { max-width: 1000px; font-size: clamp(2.5rem, 5.8vw, 6rem); }
+.coverage-workspace { padding-top: 2rem; }
+.coverage-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; align-items: end; }
+.coverage-form label, .coverage-toolbar label { display: flex; flex-direction: column; gap: .45rem; font-size: .8rem; font-weight: 600; }
+.coverage-form input, .coverage-form select, .coverage-toolbar select { width: 100%; min-height: 44px; padding: .75rem; border: 1px solid var(--line); border-radius: 4px; color: var(--text); background: #101211; font: inherit; }
+.coverage-wide { grid-column: 1 / -1; }
+.coverage-filters { padding: 1.4rem; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; }
+.coverage-form details summary { margin-bottom: 1rem; }
+.coverage-workspace button, .coverage-drawer button, .coverage-export { min-height: 42px; border: 1px solid var(--line); padding: .65rem 1rem; border-radius: 4px; background: #1a2118; color: var(--text); font: inherit; font-size: .85rem; cursor: pointer; }
+.coverage-workspace button:hover, .coverage-drawer button:hover { background: #303e25; }
+.coverage-workspace button:disabled { opacity: .5; cursor: default; }
+.coverage-workspace :focus-visible, .coverage-drawer :focus-visible { outline: 3px solid #315dde; outline-offset: 3px; }
+.coverage-sections { display: flex; flex-wrap: wrap; gap: .5rem; padding: 1.5rem 0; border-bottom: 1px solid var(--line); }
+.coverage-sections button[aria-current="page"] { background: var(--accent); color: #10120d; }
+.coverage-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; padding: 1.5rem 0; }
+.coverage-toolbar h2 { margin: 0 auto 0 0; font-size: clamp(1.5rem, 3vw, 2.4rem); }
+.coverage-export { text-decoration: none; display: inline-flex; align-items: center; }
+.coverage-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.coverage-metric { padding: 1.3rem; background: #141a14; display: flex; flex-direction: column; gap: .8rem; }
+.coverage-metric span { font-size: .8rem; color: var(--muted); }
+.coverage-metric strong { font-size: clamp(1rem, 2vw, 1.8rem); overflow-wrap: anywhere; }
+.coverage-notice { border-left: 4px solid #9d7828; background: #fff5dc; color: #59451a; padding: 1rem; }
+.coverage-table-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.coverage-table { border-collapse: collapse; width: 100%; min-width: 960px; font-size: .85rem; text-align: left; }
+.coverage-table caption { text-align: left; padding: 1rem; background: #1b2418; font-size: .8rem; }
+.coverage-table th, .coverage-table td { padding: 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.coverage-table thead { background: #242d1f; color: var(--text); }
+.coverage-table tbody tr:nth-child(even) { background: #151b14; }
+.coverage-table small, .coverage-matrix small { display: block; margin-top: .4rem; line-height: 1.5; font-weight: 400; }
+.coverage-id { overflow-wrap: anywhere; word-break: break-word; max-width: 260px; }
+.coverage-status { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid currentColor; border-radius: 30px; padding: .25rem .6rem; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.coverage-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.coverage-complete { color: #215630; background: #e6f5df; }
+.coverage-partial { color: #725019; background: #fff1cf; }
+.coverage-missing, .coverage-failed { color: #8d2730; background: #ffe8e8; }
+.coverage-pending { color: #254f81; background: #e6f0ff; }
+.coverage-unknown, .coverage-not_applicable { color: #4c5458; background: #edf0f0; }
+.coverage-matrix .coverage-cell { padding: .25rem; border: 0; background: transparent; }
+.coverage-pagination { display: flex; justify-content: center; align-items: center; gap: 1.4rem; padding: 1.5rem; font-size: .85rem; }
+.coverage-empty { border: 1px dashed var(--line); padding: 2rem; background: var(--surface); }
+.coverage-config { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: 6px; }
+.coverage-config summary { cursor: pointer; font-weight: 600; }
+.coverage-config p { font-size: .9rem; line-height: 1.6; }
+.coverage-scrim { position: fixed; inset: 0; z-index: 100; background: #0c1b20a6; display: flex; justify-content: flex-end; }
+.coverage-drawer { width: min(800px, 100%); height: 100%; padding: clamp(1rem, 3vw, 2.5rem); background: var(--surface); color: var(--text); overflow-y: auto; overscroll-behavior: contain; }
+.coverage-drawer-heading { display: flex; align-items: center; gap: 1rem; justify-content: space-between; margin-bottom: 1.5rem; }
+.coverage-drawer-heading h2 { font-size: 1.6rem; }
+.coverage-drawer h3 { margin: 1.7rem 0 .7rem; font-size: 1.1rem; }
+.coverage-drawer p, .coverage-drawer li { line-height: 1.6; font-size: .9rem; }
+.coverage-drawer ul, .coverage-drawer ol { padding-left: 1.3rem; }
+.coverage-drawer .coverage-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.coverage-facts { margin: 1.3rem 0; }
+.coverage-facts > div { display: grid; grid-template-columns: minmax(120px, 35%) 1fr; border-bottom: 1px solid var(--line); padding: .65rem 0; gap: 1rem; font-size: .85rem; }
+.coverage-facts dt { font-weight: 600; }
+.coverage-facts dd { margin: 0; overflow-wrap: anywhere; }
+.coverage-stage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.coverage-stage-grid > div { display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; }
+.coverage-audit li { padding: .6rem 0; }
+.coverage-audit span { display: block; }
+@media (max-width: 1000px) { .coverage-form, .coverage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .coverage-form, .coverage-metrics, .coverage-drawer .coverage-form { grid-template-columns: minmax(0, 1fr); } .coverage-toolbar { align-items: stretch; } .coverage-pagination { gap: .7rem; padding: 1rem 0; } .coverage-facts > div { grid-template-columns: 1fr; gap: .3rem; } }
