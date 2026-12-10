@@ -161,3 +161,9 @@ T059/T070 follow-up (2026-12-10): [execution receipt](../../evidence/tasks/csv-m
 F01 and F12 are resolved within their software/documentation scope. T042/T044
 remain open: operator execution, actual fit/evaluation and independent receipts
 are separate gates. The original convergence assessment above is a dated snapshot.
+
+## Phase 11: CI regression repair - 2026-12-10
+
+- [x] T071 Diagnose the five requested failed runs using actual Actions job logs and reproduce the importlib collection error locally; record run/commit/failing-step mappings in `evidence/tasks/csv-ci-failure-repair-2026-12-10.md` (FR-015).
+- [x] T072 Replace coverage `conftest` imports with explicit `backend.tests.coverage.helpers` imports; update `evals/csv_pipeline/browser.ts` to verify structured count cards and actual prepared-row states, with serialization/negative regression tests in `web/tests/csv-browser-contract.test.ts`. Keep all fixture/model gates intact (FR-015).
+- [x] T073 Run complete fixture regressions, frontend tests/build, strict browser TypeScript, Ruff, privacy/diff checks and the real isolated Chrome journey; update delivery instructions, evidence and `next_work.md`. Record hosted publication/rerun and Docker limitations separately; do not close T069's remaining runner/model gates (FR-015/SC-007). Receipt records the local subprocess environment failure and passing corrected-environment rerun separately.

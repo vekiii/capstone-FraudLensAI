@@ -2,7 +2,7 @@ import csv
 import io
 
 import pytest
-from conftest import HEADERS, expectation, upload
+from backend.tests.coverage.helpers import HEADERS, expectation, upload
 from fastapi.testclient import TestClient
 
 from fraudlens.csv_pipeline.settings import PipelineSettings
@@ -76,7 +76,7 @@ def test_migration_reopen_preserves_history_and_blocks_audit_edits(client):
 
 
 def test_date_period_entity_filters_and_unknowns_do_not_cross_scopes(client):
-    from conftest import expectation
+    from backend.tests.coverage.helpers import expectation
     a = upload(client, key='entity-a').json()['job_id']
     upload(client, key='entity-b')
     body = {k: v for k, v in expectation().items() if k in {'entity', 'period_start', 'period_end'}}

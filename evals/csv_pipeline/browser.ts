@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { qualityCountsMatch } from './browser-ui.ts';
 
 const { values } = parseArgs({ options: { base: { type: 'string' }, browser: { type: 'string' }, output: { type: 'string' } } });
 const base = new URL(values.base ?? 'http://127.0.0.1:18081');
@@ -68,6 +69,8 @@ try {
     throw new Error(`Browser condition timed out: ${expression}`);
   };
   const contains = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`;
+  const counts = (accepted: number, rejected: number, duplicates: number, source: number) =>
+    `(${qualityCountsMatch.toString()})(${JSON.stringify({ Accepted: accepted, Rejected: rejected, Duplicates: duplicates, 'Source rows': source })})`;
   const click = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const fill = (selector: string, value: string) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)}); el.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   const submit = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).closest('form').requestSubmit()`);
@@ -79,22 +82,22 @@ try {
   await tab.send('Page.navigate', { url: new URL('/data', base).href });
   await wait(`!!document.querySelector('#csv-quality-upload')`);
   await upload('mixed.csv');
-  await wait(contains('1 accepted, 2 rejected, 1 duplicates from 4 source rows.'));
+  await wait(counts(1, 2, 1, 4));
   report.jobId = await evaluate("document.querySelector('.csv-quality-panel code').textContent");
   report.checks.push('mixed upload exact quality counts and accessible row table');
   assert(await evaluate("!!document.querySelector('table caption')"));
   await tab.send('Page.reload');
   await wait(`!!document.querySelector('#csv-saved-job')`);
-  assert(!(await evaluate(contains('Quality report'))), 'fresh page must not silently restore prior selection');
+  assert(!(await evaluate("!!document.querySelector('.csv-quality-result')")), 'fresh page must not silently restore prior selection');
   await fill('#csv-saved-job', report.jobId); await submit('#csv-saved-job');
-  await wait(contains('1 accepted, 2 rejected, 1 duplicates from 4 source rows.'));
+  await wait(counts(1, 2, 1, 4));
   report.checks.push('reload and explicit stored quality job lookup without reupload');
-  await upload('clean.csv'); await wait(contains('3 accepted, 0 rejected, 0 duplicates from 3 source rows.'));
+  await upload('clean.csv'); await wait(counts(3, 0, 0, 3));
   await fill('#csv-coverage-start', '2024-01-01T00:00:00Z');
   await fill('#csv-coverage-end', '2024-01-03T00:00:00Z'); await submit('#csv-coverage-start');
-  await wait(contains('Prepared source records'));
+  await wait(`document.querySelectorAll('[aria-label="Scrollable prepared records"] tbody tr').length === 3`);
   assert(await evaluate(contains('3 accepted; 0 rejected; 3 features; 1 warm-up; 2 scoreable.')));
-  assert(await evaluate(contains('Warm-up; no prediction')));
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[aria-label="Scrollable prepared records"] .csv-outcome-tag'), item => item.textContent)`), ['Warm-up', 'Scoreable', 'Scoreable']);
   await wait(contains('No approved model release is active. No scores were requested.'));
   assert(!(await evaluate(contains('Raw model predictions'))));
   report.checks.push('prepared records and warm-up, actual model explicitly blocked, no substituted scores');

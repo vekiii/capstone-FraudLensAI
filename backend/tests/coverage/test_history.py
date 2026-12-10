@@ -1,4 +1,4 @@
-from conftest import HEADERS, upload
+from backend.tests.coverage.helpers import HEADERS, upload
 
 BASE = '/api/coverage/v1'
 
@@ -71,7 +71,7 @@ def test_associations_are_explicit_and_idempotent(client):
 
 
 def test_partial_csv_quality_counts_rejected_and_duplicate_rows(client):
-    from conftest import CSV
+    from backend.tests.coverage.helpers import CSV
 
     from fraudlens.csv_pipeline.settings import load_settings
     from fraudlens.csv_pipeline.worker import CsvPipelineWorker

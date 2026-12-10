@@ -1,3 +1,33 @@
+## CSV CI failure repair - 2026-12-10
+
+Inspected all five requested Actions runs on `feature/csv-mlops-pipeline`, starting
+at `cd8d909`. Runs #6-8 failed coverage test collection (`from conftest` under
+importlib); #5 had old frontend copy assertions already fixed in later commits.
+Latest #9 passed fixture validation/container recovery but timed out in Chrome on
+the retired quality-summary sentence. Logs, exact run/commit mapping and commands:
+[CI repair receipt](evidence/tasks/csv-ci-failure-repair-2026-12-10.md).
+
+Replaced coverage helper imports with an explicit module and removed the coverage
+PYTHONPATH workaround. Browser now asserts exact labeled count cards and actual
+prepared-row/warm-up states; three negative/serialization tests protect the check.
+No application behavior, model gates, dependencies or locks changed.
+
+Verified: 56 coverage tests collect without workaround; **375 frontend tests**,
+typecheck/build, strict harness TypeScript, Ruff, privacy audit and diff check pass.
+Real isolated Chrome passed all six fixture stages with no exceptions. The initial
+sandbox CDP disconnect is separately recorded. Backend regression returned 1884
+passes, two existing skips and one child-process import failure caused by omitting
+CI's job-level PYTHONPATH locally. That check passed when rerun with CI's setting;
+this is not represented as one fully green full-suite run. Normal-mode coverage
+also passed all 56 tests. Docker is unavailable locally; #9's prior hosted container receipt
+retains its own scope. No original model/labels/provider execution or manual dispatch.
+The user has now authorized committing and pushing this patch. Historical failed
+runs are not represented as repaired runs.
+
+**One concrete next step:** observe fresh hosted CI after publishing this reviewed
+patch; do not
+rerun old commits expecting them to contain this patch.
+
 ## Cases: model findings, related alerts, RAG explanation - 2026-12-10
 
 Branch `feature/csv-mlops-pipeline` (Feature 009 and the security hardening are

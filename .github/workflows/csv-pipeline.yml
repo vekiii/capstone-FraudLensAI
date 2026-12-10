@@ -50,7 +50,7 @@ jobs:
         run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -ra --ignore=backend/tests/csv_pipeline/test_actual_model.py
 
       - name: Test existing backend regressions (fixtures only)
-        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/coverage backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py
+        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py
 
       - name: Verify operational label boundaries
         run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -k "labels or leakage or isolation" --ignore=backend/tests/csv_pipeline/test_actual_model.py
@@ -69,7 +69,7 @@ jobs:
         run: npm run typecheck --prefix web
 
       - name: Typecheck the real browser harness
-        run: node web/node_modules/typescript/bin/tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --types node --typeRoots web/node_modules/@types --skipLibCheck evals/csv_pipeline/browser.ts
+        run: node web/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module ESNext --moduleResolution Bundler --types node --typeRoots web/node_modules/@types --skipLibCheck evals/csv_pipeline/browser.ts
 
       - name: Build frontend
         run: npm run build --prefix web

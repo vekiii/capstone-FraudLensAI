@@ -1,5 +1,5 @@
 """Real upload/preparation/prediction storage with an invented predictor only."""
-from conftest import HEADERS, expectation, upload
+from backend.tests.coverage.helpers import HEADERS, expectation, upload
 
 BASE = '/api/coverage/v1'
 
