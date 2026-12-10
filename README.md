@@ -95,6 +95,10 @@ The Feature 002 model lookup and Feature 003 investigation use separate contract
 A producer adapter for scored Feature 002 transactions is pending.
 
 ## Checks and build
+
+The [Data Coverage & Upload History guide](docs/data-coverage-history.md) describes
+the `/coverage` page, upload provenance, RAG readiness, explicit reporting
+expectations and screening gaps. It uses the existing opt-in CSV/knowledge stores.
 ```powershell
 uv run --locked pytest backend/tests/integration/test_startup.py
 $env:PYTHONPATH = 'backend/src'

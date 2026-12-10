@@ -1,3 +1,41 @@
+## Feature 009 Data Coverage & Upload History - 2026-12-10
+
+Implemented `/coverage` on `feature/document-provenance-overview`, based on the
+previous CSV workspace branch. Six sections show actual upload/CSV/RAG metadata,
+explicit reporting expectations, source/entity associations, coverage dimensions,
+missing requirements and retained screening executions. New named CSV receipts
+and safe RAG publication/failure receipts preserve historical unknowns. Additive
+V007 migration, immutable audit, guarded local APIs, server filters/pagination,
+formula-safe exports and accessible detail/configuration UI are included.
+
+Coverage never treats upload alone as completed screening. Period-only persisted
+feature/prediction counts establish completion; changed input versions make prior
+screening stale, while identical content/schema/cleaning reuploads retain valid
+evidence. RAG availability is distinct from receipt; absent expectations or
+unavailable evidence stay unknown. No login/tenant model exists in this local app:
+browser actors remain unknown, system imports are labeled, and no identity was
+invented. Historical indexing timestamps remain unknown.
+
+Verification: broader intermediate **491 backend passed** (actual-model module
+excluded); later affected-store **111 passed**, later coverage/knowledge **82
+passed**; final coverage **56 passed**. Counts overlap. Final full web **361
+passed**, typecheck/production build and Ruff passed. Five intended RED groups
+covered missing history/UI, interval/stale semantics, RAG failure receipts and
+unchanged reuploads. No new real browser, provider/model/label execution, full
+backend suite, hosted CI or production migration; human review remains pending.
+No dependencies/locks changed; no commit or push. Feature 008 open work remains.
+
+See [feature design](specs/009-data-coverage-history/plan.md),
+[user guide](docs/data-coverage-history.md),
+[execution receipt](evidence/tasks/data-coverage-history.md) and
+[original request](prompts/development/2026-12-10-data-coverage-history.md).
+All 18 implementation tasks are recorded complete within this documented scope;
+convergence found no remaining buildable gap in the feature artifacts.
+
+**One concrete next step:** review `/coverage` in a real browser on desktop/mobile,
+including table overflow, status contrast and keyboard drawer behavior, then review
+the scoped diff before publication.
+
 ## Feature 008 Data workspace UI update - 2026-12-10
 
 Refined the Data page for upload and inspection: drag/drop plus animated submit/
