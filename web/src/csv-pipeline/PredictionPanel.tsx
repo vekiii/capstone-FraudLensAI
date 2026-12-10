@@ -19,6 +19,9 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
   const [releaseCheckComplete, setReleaseCheckComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [featureDateFrom, setFeatureDateFrom] = useState('');
+  const [featureDateTo, setFeatureDateTo] = useState('');
+  const [featureSearch, setFeatureSearch] = useState('');
   const previousDatasetId = useRef(datasetId);
 
   useEffect(() => { onPredictionRunIdChange?.(predictionRunId); }, [predictionRunId, onPredictionRunIdChange]);
@@ -37,6 +40,9 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
       setPredictions(null);
       setReleaseReadiness(null);
       setReleaseCheckComplete(false);
+      setFeatureDateFrom('');
+      setFeatureDateTo('');
+      setFeatureSearch('');
       setError(null);
       setBusy(false);
       return;
@@ -129,6 +135,20 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
 
   const ineligible = Boolean(run && (!run.scoring_eligible || run.counts.rejected_count > 0 || !run.coverage.continuous || run.counts.accepted_count === 0));
   const effectiveReleaseId = releaseId ?? (releaseReadiness?.model_ready ? releaseReadiness.active_csv_release_id : null);
+  const filteredFeatures = features?.items.filter(item => {
+    const day = item.occurred_at_utc.slice(0, 10);
+    const query = featureSearch.trim().toLocaleLowerCase();
+    return (!featureDateFrom || day >= featureDateFrom)
+      && (!featureDateTo || day <= featureDateTo)
+      && (!query || item.event_id.toLocaleLowerCase().includes(query)
+        || String(item.record_number).includes(query));
+  }) ?? [];
+  const featureTimeline = Object.entries(filteredFeatures.reduce<Record<string, number>>((days, item) => {
+    const day = item.occurred_at_utc.slice(0, 10);
+    days[day] = (days[day] ?? 0) + 1;
+    return days;
+  }, {})).sort(([a], [b]) => a.localeCompare(b));
+  const timelineMax = Math.max(1, ...featureTimeline.map(([, count]) => count));
   const releaseBlockMessage = releaseReadiness?.integrity_status === 'unapproved'
     ? 'The active release does not match the approved model pins. No scores were requested.'
     : releaseReadiness?.integrity_status === 'artifact_unavailable'
@@ -152,12 +172,31 @@ export function PredictionPanel({ datasetId, releaseId = null, runId: initialRun
     </form>}
     {error && <p role="alert">{error}</p>}
     {qualityRejectedCount > 0 && <p>Partial data remains available for row inspection; {qualityRejectedCount} rejected row(s) mean scoring is blocked until corrected.</p>}
-    {run && <div aria-live="polite">
+    {run && <div aria-live="polite" aria-busy={busy || run.status === 'queued' || run.status === 'running'}>
       <h3>Coverage declaration</h3><p>{run.coverage.coverage_start_utc} through {run.coverage.coverage_end_utc}; continuous coverage: {run.coverage.continuous ? 'confirmed' : 'not confirmed'}.</p>
       <p>{run.counts.accepted_count} accepted; {run.counts.rejected_count} rejected; {run.counts.feature_count} features; {run.counts.warmup_count} warm-up; {run.counts.scoreable_count} scoreable.</p>
-      {(run.status === 'queued' || run.status === 'running') && <p role="status">Preparing features; waiting for the worker. No partial features or scores are displayed.</p>}
+      {(run.status === 'queued' || run.status === 'running') && <p className="csv-inline-loading" role="status"><span className="csv-spinner" aria-hidden="true" />Preparing features; waiting for the worker. No partial features or scores are displayed.</p>}
       {run.status === 'complete' && run.counts.scoreable_count === 0 && <p>0 predictions during warm-up. The first 24 hours are retained for inspection and are not scored.</p>}
-      {features && <><h4>Prepared source records</h4><div className="table-scroll"><table><caption>Prepared source records</caption><thead><tr><th scope="col">Source row</th><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Feature status</th><th scope="col">Feature values</th></tr></thead><tbody>{features.items.map((item) => <tr key={`${item.record_number}-${item.event_id}`}><th scope="row">{item.record_number}</th><td>{item.event_id}</td><td>{item.occurred_at_utc}</td><td>{item.warmup ? 'Warm-up; no prediction' : item.is_scoreable ? 'Scoreable feature' : 'Not scoreable'}</td><td><details><summary>View 11 features</summary><dl>{Object.entries(item.features).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl></details></td></tr>)}</tbody></table></div><nav aria-label="Prepared record pages"><button type="button" disabled={busy || features.offset === 0} onClick={() => void pageFeatures(Math.max(0, features.offset - features.limit))}>Previous records</button><span>{features.total ? features.offset + 1 : 0}–{Math.min(features.offset + features.items.length, features.total)} of {features.total}</span><button type="button" disabled={busy || features.offset + features.limit >= features.total} onClick={() => void pageFeatures(features.offset + features.limit)}>Next records</button></nav></>}
+      {features && <>
+        <div className="csv-preview-heading"><div><h4>Prepared records over time</h4><p>Filter by UTC date or event. Search applies to the currently loaded page.</p></div><span>Page {features.total ? Math.floor(features.offset / features.limit) + 1 : 0} · {features.total.toLocaleString()} total</span></div>
+        <form className="csv-time-filters" onSubmit={event => event.preventDefault()}>
+          <label>From date (UTC)<input type="date" value={featureDateFrom} max={featureDateTo || undefined} onChange={event => setFeatureDateFrom(event.target.value)} /></label>
+          <label>Through date (UTC)<input type="date" value={featureDateTo} min={featureDateFrom || undefined} onChange={event => setFeatureDateTo(event.target.value)} /></label>
+          <label>Event or row number<input type="search" value={featureSearch} maxLength={64} placeholder="Search loaded records" onChange={event => setFeatureSearch(event.target.value)} /></label>
+          {(featureDateFrom || featureDateTo || featureSearch) && <button className="csv-secondary-button" type="button" onClick={() => { setFeatureDateFrom(''); setFeatureDateTo(''); setFeatureSearch(''); }}>Clear filters</button>}
+        </form>
+        {featureTimeline.length > 0 && <figure className="csv-timeline" aria-label={`Daily counts for ${filteredFeatures.length} matching records on this page`}>
+          <figcaption>Daily activity · {filteredFeatures.length} of {features.items.length} records on this page</figcaption>
+          <div className="csv-timeline-bars">{featureTimeline.map(([day, count]) => <div className="csv-timeline-day" key={day} title={`${day}: ${count} records`}>
+            <span className="csv-timeline-count">{count}</span><span className="csv-timeline-bar" style={{ height: `${Math.max(5, (count / timelineMax) * 100)}%` }} />
+            <span className="csv-timeline-label">{day}</span>
+          </div>)}</div>
+        </figure>}
+        {filteredFeatures.length === 0 ? <p className="csv-empty-note">No prepared records match these filters on the current page. Try another page or clear the filters.</p>
+          : <div className="csv-table-scroll" tabIndex={0} aria-label="Scrollable prepared records"><table className="csv-outcomes-table"><caption>Prepared source records · UTC timestamps</caption><thead><tr><th scope="col">Source row</th><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Feature status</th><th scope="col">Feature values</th></tr></thead><tbody>{filteredFeatures.map((item) => <tr className={item.is_scoreable ? 'csv-row-accepted' : 'csv-row-review'} key={`${item.record_number}-${item.event_id}`}><th scope="row">{item.record_number}</th><td>{item.event_id}</td><td>{item.occurred_at_utc}</td><td><span className={`csv-outcome-tag ${item.is_scoreable ? 'is-accepted' : 'is-review'}`}>{item.warmup ? 'Warm-up' : item.is_scoreable ? 'Scoreable' : 'Not scoreable'}</span></td><td><details><summary>View 11 features</summary><dl>{Object.entries(item.features).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{String(value)}</dd></div>)}</dl></details></td></tr>)}</tbody></table></div>}
+        <nav className="csv-pagination" aria-label="Prepared record pages"><button className="csv-secondary-button" type="button" disabled={busy || features.offset === 0} onClick={() => void pageFeatures(Math.max(0, features.offset - features.limit))}>Previous page</button><span aria-live="polite">{features.total ? features.offset + 1 : 0}–{Math.min(features.offset + features.items.length, features.total)} of {features.total}</span><button className="csv-secondary-button" type="button" disabled={busy || features.offset + features.limit >= features.total} onClick={() => void pageFeatures(features.offset + features.limit)}>Next page</button></nav>
+        {busy && <p className="csv-page-loading" role="status"><span className="csv-spinner" aria-hidden="true" />Loading prepared records…</p>}
+      </>}
       {ineligible && run.status !== 'queued' && run.status !== 'running' && <p>Preparation is incomplete; scoring is blocked. Rows and feature records remain available for inspection.</p>}
       {!effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <p>{releaseBlockMessage}</p>}
       {effectiveReleaseId && !ineligible && run.counts.scoreable_count > 0 && <button type="button" onClick={() => void score()} disabled={busy}>Request raw model scores</button>}

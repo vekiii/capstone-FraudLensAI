@@ -1,3 +1,22 @@
+## Feature 008 Data workspace UI update - 2026-12-10
+
+Refined the Data page for upload and inspection: drag/drop plus animated submit/
+worker status, structured quality count cards, reason chips, highlighted rejected
+rows in a scrollable preview, and visible pagination. Prepared records now have
+UTC-date/event filters and a daily-count chart for the loaded page, alongside a
+scrollable feature table and page-loading message. Added responsive layout and
+workspace shortcuts. Search/chart scope is explicitly the current API page, not
+all records; model behavior and APIs are unchanged.
+
+Frontend production build/typecheck passed on Node24/npm11. No automated tests
+were added/run. Browser visual and assistive-technology review remain pending.
+No dependencies or locks changed. Details: [UI receipt](evidence/tasks/csv-mlops-data-ui.md)
+and [original request](prompts/development/2026-12-10-csv-data-workspace-ui.md).
+
+**One concrete next step:** get a human visual review of desktop/mobile loading,
+table overflow and rejected-row contrast; then resume T060's restricted
+calibration/evaluation executor with invented RED/GREEN fixtures.
+
 ## Feature 008 final-review fixes: T059/T070 complete - 2026-12-10
 
 Resolved F01 aggregate evaluator/storage/API rejection and F12 stale progress

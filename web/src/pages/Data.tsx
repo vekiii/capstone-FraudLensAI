@@ -20,7 +20,7 @@ export function DataPage() {
   const [predictionRunId, setPredictionRunId] = useState<string | null>(null);
   const [preparationRunId, setPreparationRunId] = useState<string | null>(null);
   return <>
-    <section className="page-hero"><Eyebrow>DATA / MODEL / EVALUATION</Eyebrow><h1>What the history can tell us.</h1><p>The dataset, the point-in-time rules and the limits of the current evidence.</p></section>
+    <section className="page-hero data-page-hero"><Eyebrow>DATA WORKSPACE / SYNTHETIC TRANSACTIONS</Eyebrow><h1>Understand the data before the score.</h1><p>Load a dataset, review row quality, explore prepared records over time and inspect the limits of the available model evidence.</p><nav className="data-workspace-nav" aria-label="Data workspace sections"><a href="#csv-quality-title">Dataset quality</a><a href="#csv-prediction-title">Time and preparation</a><a href="#csv-lineage-title">Lineage</a><a href="#csv-monitoring-title">Monitoring</a></nav></section>
     <QualityPanel onDatasetReady={(id, rejectedCount) => setDataset({ id, rejectedCount })} />
     <PredictionPanel datasetId={dataset?.id ?? null} qualityRejectedCount={dataset?.rejectedCount ?? 0} onPredictionRunIdChange={setPredictionRunId} onPreparationRunIdChange={setPreparationRunId} />
     <LineagePanel predictionRunId={predictionRunId} />

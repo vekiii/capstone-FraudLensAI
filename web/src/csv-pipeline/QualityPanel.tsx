@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
 import { getCsvJob, getCsvRows, getQualityReport, retryCsvJob, uploadCsv } from './api';
 import type { CsvJob, CsvRowPage, QualityReport } from './contracts';
 
@@ -67,10 +67,7 @@ export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: 
     return () => { live = false; if (timer) clearTimeout(timer); };
   }, [jobId, refresh]);
 
-  const onFile = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
+  const processFile = useCallback(async (file: File, reset?: () => void) => {
     setBusy(true);
     setError(null);
     setQuality(null);
@@ -84,9 +81,21 @@ export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: 
       setError(cause instanceof Error ? cause.message : 'The CSV service could not complete that request.');
     } finally {
       setBusy(false);
-      input.value = '';
+      reset?.();
     }
   }, []);
+
+  const onFile = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (file) await processFile(file, () => { input.value = ''; });
+  }, [processFile]);
+
+  const onDrop = useCallback((event: DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file) void processFile(file);
+  }, [processFile]);
 
   const retry = useCallback(async () => {
     if (!jobId) return;
@@ -121,44 +130,71 @@ export function QualityPanel({ onDatasetReady }: { onDatasetReady?: (datasetId: 
     job.status === 'queued' || job.status === 'running' ? 'Processing' :
       job.status === 'succeeded' ? 'Quality processing complete' : 'Processing failed';
 
+  const processing = busy || job?.status === 'queued' || job?.status === 'running';
+
   return <section className="section-block csv-quality-panel" aria-labelledby="csv-quality-title">
-    <h2 id="csv-quality-title">CSV quality check</h2>
-    <p>Upload a synthetic transaction CSV to validate and clean rows. This quality report does not run fraud scoring.</p>
-    <label htmlFor="csv-quality-upload">Choose a CSV file</label>
-    <input id="csv-quality-upload" type="file" accept=".csv,text/csv" onChange={onFile} disabled={busy} />
-    <form onSubmit={(event) => {
+    <div className="csv-section-heading"><div><span className="csv-eyebrow">01 / DATA INTAKE</span><h2 id="csv-quality-title">Review a transaction dataset</h2></div><span className="csv-scope-tag">SYNTHETIC DATA ONLY</span></div>
+    <p className="csv-intro">Upload a CSV to validate its structure and inspect every row outcome. Quality checks do not run model scoring.</p>
+    <label className={`csv-dropzone${busy ? ' is-busy' : ''}`} htmlFor="csv-quality-upload"
+      onDragOver={event => event.preventDefault()} onDrop={onDrop}>
+      <span className="csv-drop-icon" aria-hidden="true">↑</span>
+      <span className="csv-drop-title">{busy ? 'Sending your dataset…' : 'Choose a CSV file or drop it here'}</span>
+      <span className="csv-drop-hint">Up to 10 MiB · synthetic transaction records</span>
+      <input id="csv-quality-upload" type="file" accept=".csv,text/csv" onChange={onFile} disabled={busy} />
+    </label>
+    <details className="csv-saved-job">
+      <summary>Open a saved quality report</summary>
+      <form className="csv-saved-job-form" onSubmit={(event) => {
       event.preventDefault();
       const id = savedJobId.trim();
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
       setQuality(null); setRows(null); setJob(null); setError(null);
       setJobId(id); setRefresh(value => value + 1);
     }}>
-      <label htmlFor="csv-saved-job">Saved quality job ID</label>{' '}
-      <input id="csv-saved-job" value={savedJobId} maxLength={36} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" onChange={event => setSavedJobId(event.target.value)} />{' '}
+      <label htmlFor="csv-saved-job">Saved quality job ID</label>
+      <input id="csv-saved-job" value={savedJobId} maxLength={36} required pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" onChange={event => setSavedJobId(event.target.value)} />
       <button type="submit" disabled={busy}>Open saved quality job</button>
     </form>
-    {jobId && <p>Save this quality job ID to reopen its stored results: <code>{jobId}</code></p>}
-    <div aria-live="polite" aria-atomic="true" className="csv-job-status">{progress}</div>
-    {error && <p role="alert">{error}</p>}
-    {job && <p>Job status: {job.status}{job.attempt > 0 ? ` · attempt ${job.attempt}` : ''}</p>}
-    {(job?.status === 'failed' || job?.status === 'blocked') && <button type="button" aria-label="Retry CSV processing" onClick={() => void retry()} disabled={busy}>Retry processing</button>}
+    </details>
+    {jobId && <p className="csv-job-id">Save this job ID to reopen its stored results: <code>{jobId}</code></p>}
+    <div aria-live="polite" aria-atomic="true" aria-busy={processing} className={`csv-job-status${processing ? ' is-processing' : ''}`}>
+      {processing && <span className="csv-spinner" aria-hidden="true" />}
+      <span>{progress}{job?.attempt ? ` · attempt ${job.attempt}` : ''}</span>
+      {processing && <span className="csv-progress-track" aria-hidden="true"><span /></span>}
+    </div>
+    {error && <p role="alert" className="csv-error-banner">{error}</p>}
+    {job && !processing && <p className={`csv-job-badge is-${job.status}`}>Job {job.status}{job.attempt > 0 ? ` · attempt ${job.attempt}` : ''}</p>}
+    {(job?.status === 'failed' || job?.status === 'blocked') && <button className="csv-action-button" type="button" aria-label="Retry CSV processing" onClick={() => void retry()} disabled={busy}>Retry processing</button>}
     {quality && <div className="csv-quality-result">
-      <h3>Quality report</h3>
-      {quality.empty && <p>No rows were present in this CSV.</p>}
-      <p>{quality.counts.accepted_count} accepted, {quality.counts.rejected_count} rejected, {quality.counts.duplicate_count} duplicates from {quality.counts.source_count} source rows.</p>
-      {quality.counts.rejected_count > 0 && <p>Partial quality: rejected rows require correction before preparation.</p>}
-      <p>Quality checks only; model scoring eligibility has not been evaluated.</p>
-      <ul aria-label="Quality reason counts">{Object.entries(quality.reason_counts).map(([reason, count]) => <li key={reason}>{reason}: {count}</li>)}</ul>
+      <div className="csv-result-heading"><div><span className="csv-eyebrow">QUALITY REPORT</span><h3>Dataset validation</h3></div><span className="csv-digest">Report · {quality.quality_digest.slice(0, 12)}</span></div>
+      {quality.empty && <p className="csv-empty-note">No transaction rows were present in this CSV.</p>}
+      <div className="csv-stat-grid" aria-label="Dataset row counts">
+        <article className="csv-stat-card is-accepted"><span>Accepted</span><strong>{quality.counts.accepted_count.toLocaleString()}</strong><small>ready for preparation</small></article>
+        <article className={`csv-stat-card${quality.counts.rejected_count ? ' is-rejected' : ''}`}><span>Rejected</span><strong>{quality.counts.rejected_count.toLocaleString()}</strong><small>{quality.counts.rejected_count ? 'needs correction' : 'no rejected rows'}</small></article>
+        <article className="csv-stat-card"><span>Duplicates</span><strong>{quality.counts.duplicate_count.toLocaleString()}</strong><small>not counted twice</small></article>
+        <article className="csv-stat-card"><span>Source rows</span><strong>{quality.counts.source_count.toLocaleString()}</strong><small>total inspected</small></article>
+      </div>
+      {quality.counts.rejected_count > 0 && <p className="csv-error-banner" role="status">{quality.counts.rejected_count.toLocaleString()} rejected rows need attention. They remain visible below; preparation and scoring are blocked until the dataset is corrected.</p>}
+      <p className="csv-scope-note">Quality checks only · Model scoring eligibility has not been evaluated.</p>
+      {Object.keys(quality.reason_counts).length > 0 && <div className="csv-reason-list" aria-label="Quality reason counts">{Object.entries(quality.reason_counts).map(([reason, count]) => <span className="csv-reason-chip" key={reason}>{reason.replaceAll('_', ' ').toLowerCase()} <strong>{count.toLocaleString()}</strong></span>)}</div>}
       {rows && <>
-        {rows.items.length === 0 ? <p>No rows on this page.</p> : <div className="table-scroll"><table>
-          <caption>CSV row outcomes</caption><thead><tr><th scope="col">Record</th><th scope="col">Event ID</th><th scope="col">Outcome</th><th scope="col">Primary reason</th></tr></thead>
-          <tbody>{rows.items.map((row) => <tr key={row.record_number}><th scope="row">{row.record_number}</th><td>{row.event_id ?? '—'}</td><td>{row.outcome}</td><td>{row.primary_reason ?? '—'}</td></tr>)}</tbody>
-        </table></div>}
-        <nav aria-label="CSV result pages">
-          <button type="button" onClick={() => void turnPage(Math.max(0, rows.offset - rows.limit))} disabled={busy || rows.offset === 0}>Previous page</button>
-          <span>Rows {rows.total === 0 ? 0 : rows.offset + 1}–{Math.min(rows.offset + rows.items.length, rows.total)} of {rows.total}</span>
-          <button type="button" onClick={() => void turnPage(rows.offset + rows.limit)} disabled={busy || rows.offset + rows.limit >= rows.total}>Next page</button>
+        <div className="csv-preview-heading"><div><h4>Row preview</h4><p>Rejected rows are highlighted with their primary correction reason.</p></div><span>{rows.total.toLocaleString()} rows</span></div>
+        {rows.items.length === 0 ? <p className="csv-empty-note">No rows on this page.</p> : <div className="csv-table-scroll" tabIndex={0} aria-label="Scrollable CSV row outcomes">
+          <table className="csv-outcomes-table">
+            <caption>CSV row outcomes · page {rows.total === 0 ? 0 : Math.floor(rows.offset / rows.limit) + 1}</caption><thead><tr><th scope="col">Record</th><th scope="col">Event ID</th><th scope="col">Outcome</th><th scope="col">Primary reason</th></tr></thead>
+            <tbody>{rows.items.map((row) => <tr key={row.record_number} className={`csv-row-${row.outcome}`}>
+              <th scope="row">{row.record_number}</th><td>{row.event_id ?? '—'}</td>
+              <td><span className={`csv-outcome-tag is-${row.outcome}`}>{row.outcome}</span></td>
+              <td>{row.primary_reason ? <span className="csv-row-reason">{row.primary_reason.replaceAll('_', ' ').toLowerCase()}</span> : <span className="csv-no-reason">No correction needed</span>}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <nav className="csv-pagination" aria-label="CSV result pages">
+          <button className="csv-secondary-button" type="button" onClick={() => void turnPage(Math.max(0, rows.offset - rows.limit))} disabled={busy || rows.offset === 0}>Previous</button>
+          <span aria-live="polite">Rows {rows.total === 0 ? 0 : rows.offset + 1}–{Math.min(rows.offset + rows.items.length, rows.total)} of {rows.total}</span>
+          <button className="csv-secondary-button" type="button" onClick={() => void turnPage(rows.offset + rows.limit)} disabled={busy || rows.offset + rows.limit >= rows.total}>Next</button>
         </nav>
+        {busy && <p className="csv-page-loading" role="status"><span className="csv-spinner" aria-hidden="true" /> Loading row preview…</p>}
       </>}
     </div>}
   </section>;
