@@ -176,4 +176,17 @@ describe('CSV preparation and prediction UI (T026 RED)', () => {
     expect(node.textContent).toContain('release-immutable-1');
     expect(node.textContent).toContain('analyst review');
   });
+
+  it('shows persisted active calibrated scores and identity while preserving raw review decisions', async () => {
+    const calibrated = { ...prediction, calibrated_score: 0.123456, calibration_status: 'active', calibration_id: 'sigmoid-invented' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/prediction-runs/')
+      ? jsonResponse({ items: [calibrated], total: 1, offset: 0, limit: 100 })
+      : String(input).includes('/features') ? jsonResponse({ items: [], total: 2, offset: 0, limit: 100 }) : jsonResponse(run)));
+    const node = render({ datasetId: null, runId: run.run_id, predictionRunId: 'prediction-run-1', releaseId: prediction.release_id });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(node.textContent).toContain('0.123456');
+    expect(node.textContent).toContain('sigmoid-invented');
+    expect(node.textContent).toContain('Analyst review recommended');
+    expect(node.textContent).not.toContain('Calibration unavailable');
+  });
 });

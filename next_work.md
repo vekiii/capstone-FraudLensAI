@@ -1,20 +1,49 @@
-## Original model transfer and remaining Feature 008 work - 2026-12-11
+## Feature 008 original model and remaining implementation - 2026-12-11
 
-Verified both supplied ZIP sidecars, member hashes and original model/manifest pins;
-installed matching data files only in ignored original paths. Exclusion lists and
-metadata remain in ignored `.cache/original-lightgbm-transfer/`. Required original
-native-model test passed (1 test, exact matrix agreement and scores within 1e-12
-on invented label-free inputs); T021/T028/T062 local scope is complete. See
-[transfer receipt](evidence/tasks/original-lightgbm-transfer-2026-12-11.md).
+Verified and installed the supplied original pinned model/manifest and supporting
+files in ignored local paths; no private artifacts/IDs/predictions enter Git.
+T021/T028/T062 local scope is complete. Native parity passed again (1 test), and
+real original-model Chrome scores/pagination/populated lineage/API restart and
+verified release activation/rollback passed on invented label-free inputs.
 
-No new independent calibration datasets/labels were supplied; historical scores
-and incomplete earlier-experiment exclusions do not resolve B2. Restricted
-executor implementation, focused tests and original-model browser drills are in
-progress; full backend regression is running. No real label evaluation, detector
-training, provider call or push. User authorized local commits.
+Implemented T042/T049/T060/T061 restricted calibrate/evaluate/performance execution
+with immutable dataset-bound plans, exact input/label-manifest/runtime/provenance
+bindings, checked joins/support/exclusions, actual fit/isolation/integrity receipts,
+checkpoint-only recovery and aggregate persistence. V008 is additive. No original
+detector fitting, real label evaluation, calibration promotion or T230 rerun.
+Also fixed verified omission of returned active calibrated values/identity in the
+prediction table, with RED/GREEN regression; raw review policy stays unchanged.
 
-**One concrete next step:** finish restricted operator regression and the isolated
-original-model browser/restart/rollback drill, then reconcile remaining tasks.
+T029/T035/T050/T063/T066 local software/drill scope now passes. Actual browser
+quality Retry restored exact counts without reupload; stable/shifted monitoring
+used 1000 eligible each (distance 0 / amount-log 1). Owned worker-tree crash,
+actual lease expiry and attempt-2 recovery preserved the old report. 10k quality:
+5.700s after submission (+0.087s submission). Sampled worker-tree RSS sum peaked
+at 217792512 bytes; Node/Chrome tree 4734001152 bytes, 0.1s sampling. Shared pages
+may be counted multiple times; these are not absolute peak guarantees. Human
+browser/resource review remains pending, especially that high browser observation.
+
+Final verification: **1907 backend passed, 2 existing skips**, separate required
+native parity **1 passed**, **376 frontend passed**, production build/typecheck,
+strict browser TypeScript, Ruff and privacy/diff checks passed. Standard six-stage
+fixture browser also passed; optional original-model browser passed four stages
+with zero exceptions. No dependencies/locks changed. Docker daemon unavailable;
+no new model-container or trusted hosted execution is claimed.
+
+Convergence: five existing gate areas remain, appended as T074-T078: new independent
+calibration datasets/complete historical exclusions, actual calibration execution,
+human review, genuine second-contributor reproduction and protected trusted CI.
+T016/T037/T044/T056/T064/T065/T067/T068/T069 remain open accordingly. Supplied
+historical scores and partial T219 ID mappings do not resolve B2. No push/dispatch.
+
+Evidence: [transfer receipt](evidence/tasks/original-lightgbm-transfer-2026-12-11.md),
+[implementation/drill receipt](evidence/tasks/csv-remaining-implementation-2026-12-11.md),
+[operator guide](docs/csv-mlops-restricted-execution.md). First local commit: ee8231e
+(artifact receipt). This handoff accompanies the implementation/verification commit.
+
+**One concrete next step:** obtain the new independent fit/evaluation data package
+and complete historical identity/exclusion mapping for T074/B2 before any real
+calibration/evaluation. Human/peer/trusted-runner gates must retain their own evidence.
 
 ## CSV CI failure repair - 2026-12-10
 

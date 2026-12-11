@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     freeze_parser.add_argument('--request-json', required=True, type=Path,
                                help='protocol/receipt JSON beneath CSV_PIPELINE_OPERATOR_ROOT')
+    execution_parser = subparsers.add_parser('freeze-execution', help='freeze dataset-bound offline execution hashes')
+    execution_parser.add_argument('--request-json', required=True, type=Path)
     for name, help_text in (
         ('calibrate', 'fit an authorized sigmoid mapping'),
         ('evaluate', 'consume the one-time evaluation authorization'),
@@ -77,12 +79,13 @@ def main(argv: list[str] | None = None) -> int:
                                   help='frozen category vocabulary beneath CSV_PIPELINE_OPERATOR_ROOT')
     reference_parser.add_argument('--approval-ref', required=True)
     performance_parser = subparsers.add_parser(
-        'performance', help='report delayed-label availability; execution stays blocked pending B2')
+        'performance', help='compute frozen delayed-label aggregates or report unavailability')
     performance_parser.add_argument('--prediction-run-id', required=True)
     performance_parser.add_argument('--authorization-json', type=Path)
     performance_parser.add_argument('--labels-json', type=Path)
+    performance_parser.add_argument('--protocol-id', help='separately frozen delayed-performance protocol')
     args = parser.parse_args(argv)
-    if args.command == 'performance':
+    if args.command == 'performance' and not args.protocol_id:
         # No file/DB/model/label access before separately frozen authorization.
         # Monitoring never fits, promotes or infers labels from review decisions.
         print(json.dumps({'status': 'performance_unavailable',
@@ -142,15 +145,31 @@ def main(argv: list[str] | None = None) -> int:
                     reused_validation_ids=request['reused_validation_ids'],
                 )
                 print(json.dumps(receipt, sort_keys=True, separators=(',', ':')))
-            elif args.command in {'calibrate', 'evaluate'}:
-                # Keep the restricted data boundary fail closed. This checkout
-                # has no frozen B2 authorization receipt; do not open either file.
-                print(json.dumps({
-                    'status': 'blocked',
-                    'reason': 'b2_authorized_dataset_and_execution_receipt_unresolved',
-                    'data_files_opened': False,
-                }, sort_keys=True, separators=(',', ':')))
-                return 2
+            elif args.command == 'freeze-execution':
+                from fraudlens.csv_pipeline.operator import freeze_execution
+                print(json.dumps(freeze_execution(repository, _read_operator_json(args.request_json)), sort_keys=True))
+            elif args.command in {'calibrate', 'evaluate', 'performance'}:
+                from fraudlens.csv_pipeline.operator import execute
+                # Do not open authorization/data files for an unfrozen request.
+                with repository.connection() as connection:
+                    ready = connection.execute(
+                        'SELECT 1 FROM operator_execution_plans WHERE protocol_id=?',
+                        (args.protocol_id,)).fetchone()
+                if not ready:
+                    print(json.dumps({'status': 'blocked',
+                        'reason': 'b2_authorized_dataset_and_execution_receipt_unresolved',
+                        'data_files_opened': False}, sort_keys=True, separators=(',', ':')))
+                    return 2
+                if args.command == 'performance':
+                    if not args.authorization_json or not args.labels_json:
+                        raise ValueError('frozen authorization and restricted data are required')
+                    path = args.labels_json
+                else:
+                    path = args.fit_data_json if args.command == 'calibrate' else args.eval_data_json
+                result = execute(repository, args.command, args.protocol_id,
+                    _read_operator_json(args.authorization_json), path,
+                    prediction_run_id=getattr(args, 'prediction_run_id', None))
+                print(json.dumps(result, sort_keys=True, separators=(',', ':'), allow_nan=False))
             elif args.command == 'activate-calibration':
                 revision = repository.activate_calibrated_release(
                     artifact_id=args.artifact_id, release_id=args.release_id,
@@ -187,19 +206,34 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _read_operator_json(path: Path) -> dict[str, object]:
-    """Read bounded operator JSON only from an explicitly configured root."""
+    """Decode bounded operator JSON after validating its restricted location."""
+    value = json.loads(_read_operator_bytes(path))
+    if not isinstance(value, dict):
+        raise ValueError('operator JSON must be an object')
+    return value
+
+
+def _read_operator_bytes(path: Path) -> bytes:
+    """Return opaque bounded bytes; callers authorize before decoding labels."""
     root_value = os.environ.get('CSV_PIPELINE_OPERATOR_ROOT')
     if not root_value:
         raise ValueError('CSV_PIPELINE_OPERATOR_ROOT is required for restricted operator inputs')
     root = Path(root_value).resolve(strict=True)
+    original = path.absolute()
+    for candidate in (original, *original.parents):
+        if candidate == root:
+            break
+        if candidate.is_symlink() or (hasattr(candidate, 'is_junction') and candidate.is_junction()):
+            raise ValueError('operator symlink or junction input is forbidden')
     resolved = path.resolve(strict=True)
-    if not resolved.is_relative_to(root) or resolved == root or resolved.is_symlink():
+    if not resolved.is_relative_to(root) or resolved == root or not resolved.is_file():
         raise ValueError('operator input must resolve beneath CSV_PIPELINE_OPERATOR_ROOT')
     if resolved.stat().st_size > 1_048_576:
         raise ValueError('operator JSON exceeds the 1 MiB limit')
-    value = json.loads(resolved.read_text(encoding='utf-8'))
-    if not isinstance(value, dict):
-        raise ValueError('operator JSON must be an object')
+    with resolved.open('rb') as stream:
+        value = stream.read(1_048_577)
+    if len(value) > 1_048_576:
+        raise ValueError('operator JSON exceeds the 1 MiB limit')
     return value
 
 

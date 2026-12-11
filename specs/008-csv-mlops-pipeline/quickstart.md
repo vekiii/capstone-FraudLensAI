@@ -40,6 +40,11 @@ Planned focused command: `uv run --locked --group ml pytest backend/tests/csv_pi
 
 ## M4: calibration and evaluation
 
+Implementation commands and exact restricted-file shapes are now documented in
+[the operator guide](../../docs/csv-mlops-restricted-execution.md), including
+`freeze-execution` before the existing calibrate/evaluate commands. The planning
+description below retains the actual-data readiness boundary.
+
 Resolve B2 before opening labels or running actual calibration. Freeze protocol per contracts, use new disjoint fit/eval targets and record exclusions from base fitting/selection/old evaluation. Run `freeze-calibration`, `calibrate`, then separately authorized `evaluate` using planned CLI. Check detector before/after hashes, no evaluation fit calls, a>0, convergence, aggregate comparison and reliability counts. Never re-run consumed T230 or reuse validation. Rejected candidate stays recorded; accepted candidate needs explicit release activation. Browser receives aggregates only. No actual eligible datasets currently established.
 
 ## M5: monitoring

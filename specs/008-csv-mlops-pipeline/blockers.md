@@ -2,14 +2,18 @@
 
 Planning snapshot: 2026-12-07. The table preserves the original blockers and resolution requirements.
 
-Current status, 2026-12-10: B1/B2 remain unresolved. B3 has local locked-runtime,
-container/recovery/browser fixture receipts; original-artifact native/container
-verification is still blocked by B1. B4's shared vector boundary and legacy ID
-regressions are implemented; golden original matrix/native parity and actual
-applicability evidence remain open. Upload/quality/preparation and data-only
-monitoring work with fixtures. Operator calibration/performance executors remain
-unbuilt (T060/T061). See [final review](../../evidence/tasks/csv-mlops-final-review.md)
-and [handoff](../../next_work.md) for current evidence and tasks.
+Current status, 2026-12-11: B1 is resolved locally by the supplied exact pinned
+model/manifest pair. Original native direct/batch matrix/score parity passed, as
+did real original-model browser pagination/lineage/restart/rollback. This proves
+software behavior on invented inputs, not new-population effectiveness. B2 remains
+unresolved: no new independent calibration partitions or complete historical
+identity exclusions were supplied. T060/T061 restricted executors are implemented
+and fixture-tested; actual calibration/performance remains gated. B3 has local
+native verification and earlier fixture container receipts, but no new original-
+model container execution (Docker daemon unavailable). T069's protected hosted
+runner remains external. See [transfer receipt](../../evidence/tasks/original-lightgbm-transfer-2026-12-11.md),
+[implementation receipt](../../evidence/tasks/csv-remaining-implementation-2026-12-11.md)
+and [handoff](../../next_work.md). The table below is the original planning snapshot.
 
 | ID | Blocks | Evidence | Resolution requirements | Responsible role |
 |---|---|---|---|---|

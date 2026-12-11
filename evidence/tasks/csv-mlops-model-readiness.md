@@ -1,5 +1,18 @@
 # Feature 008 model readiness receipt (T021)
 
+## Current follow-up - 2026-12-11
+
+T021/T028/T062 **passed locally** with the supplied original model and matching
+manifest. Both independent pins match unchanged constants; supported native
+runtime and required exact-matrix/score parity passed. See the
+[transfer receipt](original-lightgbm-transfer-2026-12-11.md) and
+[actual browser/recovery receipt](csv-remaining-implementation-2026-12-11.md).
+Original-artifact container/trusted-runner execution remains unverified; new
+independent calibration data is absent. The December 9 receipt below is retained
+as a historical record, not the current availability claim.
+
+## Historical receipt - 2026-12-09
+
 Date: 2026-12-09 (Europe/Budapest)  
 Branch: `feature/csv-mlops-pipeline`  
 Status: **T021 open; B1 unresolved; B3 partially verified locally only**.

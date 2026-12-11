@@ -1,5 +1,11 @@
 # Manual local CSV delivery
 
+For the current restricted operator commands and the separately installed original
+model/browser verification, see [restricted execution](csv-mlops-restricted-execution.md).
+The December 11 local native/browser results are recorded in
+[the implementation receipt](../evidence/tasks/csv-remaining-implementation-2026-12-11.md);
+they do not replace the protected hosted model lane or new calibration data.
+
 This runbook covers the standard fixture capability of Feature 008. Keep model
 verification (T021/T028), calibration authorization (T037/B2), human review and
 the second contributor receipt separate. A healthy worker does not establish
