@@ -1,3 +1,21 @@
+## Original model transfer and remaining Feature 008 work - 2026-12-11
+
+Verified both supplied ZIP sidecars, member hashes and original model/manifest pins;
+installed matching data files only in ignored original paths. Exclusion lists and
+metadata remain in ignored `.cache/original-lightgbm-transfer/`. Required original
+native-model test passed (1 test, exact matrix agreement and scores within 1e-12
+on invented label-free inputs); T021/T028/T062 local scope is complete. See
+[transfer receipt](evidence/tasks/original-lightgbm-transfer-2026-12-11.md).
+
+No new independent calibration datasets/labels were supplied; historical scores
+and incomplete earlier-experiment exclusions do not resolve B2. Restricted
+executor implementation, focused tests and original-model browser drills are in
+progress; full backend regression is running. No real label evaluation, detector
+training, provider call or push. User authorized local commits.
+
+**One concrete next step:** finish restricted operator regression and the isolated
+original-model browser/restart/rollback drill, then reconcile remaining tasks.
+
 ## CSV CI failure repair - 2026-12-10
 
 Inspected all five requested Actions runs on `feature/csv-mlops-pipeline`, starting
