@@ -1,0 +1,130 @@
+name: Disposable staging release and rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Requested immutable application version (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      image_digest:
+        description: Published GHCR manifest digest (sha256 followed by 64 lowercase hex characters)
+        required: true
+        type: string
+      previous_version:
+        description: Previously successful compatible application version
+        required: true
+        type: string
+      previous_image_digest:
+        description: Previously successful GHCR manifest digest
+        required: true
+        type: string
+      deploy_release:
+        description: After the forced-failure rollback drill, try the requested release in a fresh disposable project
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: staging-release-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-and-rollback:
+    name: Verify compatibility, drill rollback, and optionally stage release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      RELEASE_DIGEST: ${{ inputs.image_digest }}
+      PREVIOUS_VERSION: ${{ inputs.previous_version }}
+      PREVIOUS_DIGEST: ${{ inputs.previous_image_digest }}
+      DEPLOY_RELEASE: ${{ inputs.deploy_release }}
+      RELEASE_PORT: '18082'
+    steps:
+      - name: Check out trusted release tooling without storing credentials
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up the supported Python runtime
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14.10'
+
+      - name: Validate authorized ref, semantic versions, and immutable digests
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Release workflow is authorized only from main.' >&2; exit 1; }
+          version_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          digest_re='^sha256:[0-9a-f]{64}$'
+          [[ "$RELEASE_VERSION" =~ $version_re ]] || { echo 'Requested version must be vMAJOR.MINOR.PATCH.' >&2; exit 1; }
+          [[ "$PREVIOUS_VERSION" =~ $version_re ]] || { echo 'Previous version must be vMAJOR.MINOR.PATCH.' >&2; exit 1; }
+          [[ "$RELEASE_DIGEST" =~ $digest_re && "$PREVIOUS_DIGEST" =~ $digest_re ]] || { echo 'Both image references must use full SHA-256 digests.' >&2; exit 1; }
+          [[ "$RELEASE_DIGEST" != "$PREVIOUS_DIGEST" ]] || { echo 'Candidate and previous image digests must differ.' >&2; exit 1; }
+          echo "image_repository=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to private GHCR for image reads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Pull the requested and previously successful images by digest
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.validate.outputs.image_repository }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE_REPOSITORY@$RELEASE_DIGEST"
+          docker pull "$IMAGE_REPOSITORY@$PREVIOUS_DIGEST"
+
+      - name: Deliberately fail candidate health and verify rollback to the previous version
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.validate.outputs.image_repository }}
+        run: |
+          set -euo pipefail
+          python infra/csv-pipeline/release.py \
+            --version "$RELEASE_VERSION" \
+            --image "$IMAGE_REPOSITORY@$RELEASE_DIGEST" \
+            --previous-version "$PREVIOUS_VERSION" \
+            --previous-image "$IMAGE_REPOSITORY@$PREVIOUS_DIGEST" \
+            --project "fraudlens-release-${GITHUB_RUN_ID}-drill" \
+            --port "$RELEASE_PORT" \
+            --record "$RUNNER_TEMP/rollback-drill.json" \
+            --fail-candidate-health --expect-rollback
+
+      - name: Deploy requested release in a fresh disposable project
+        if: inputs.deploy_release
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ${{ steps.validate.outputs.image_repository }}
+        run: |
+          set -euo pipefail
+          python infra/csv-pipeline/release.py \
+            --version "$RELEASE_VERSION" \
+            --image "$IMAGE_REPOSITORY@$RELEASE_DIGEST" \
+            --previous-version "$PREVIOUS_VERSION" \
+            --previous-image "$IMAGE_REPOSITORY@$PREVIOUS_DIGEST" \
+            --project "fraudlens-release-${GITHUB_RUN_ID}-deploy" \
+            --port "$RELEASE_PORT" \
+            --record "$RUNNER_TEMP/release-deployment.json"
+
+      - name: Retain non-sensitive release and rollback records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-rollback-record-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/*.json
+          if-no-files-found: warn
+          retention-days: 30
