@@ -1,3 +1,158 @@
+## Disposable release and rollback exercise - 2026-12-16
+
+Added manually triggered `.github/workflows/staging-release.yml`, limited to
+`main`, to pull semantic-versioned GHCR images by immutable digest. The default
+run intentionally fails the candidate health check, proves a return to the
+operator-supplied previous successful version, and retains a non-sensitive
+JSON record. Normal release staging is a separate opt-in and uses another
+throwaway Compose project. Both paths run only with synthetic data on a
+GitHub-hosted runner and remove the project volume; no persistent target or
+model activation path is touched.
+
+The build now labels images with version, the complete CSV migration-set
+fingerprint and a fingerprint of the model adapter/artifact verification
+boundary. Release checks require exact matching DB and model fingerprints and
+version labels before any image starts. Missing/different metadata fails closed.
+Added small release helpers/tests and [release/rollback procedure](docs/cicd/04-release-and-rollback.md),
+including manual recovery guidance.
+
+Local checks: **5 release guard tests passed**; all new Python files compiled;
+Ruff passed; metadata calculation returned 64-character SHA-256 values; staging
+Compose configuration and `git diff --check` passed. Docker Engine is
+unavailable, so the forced unhealthy health check, actual two-digest rollback,
+hosted artifact and cleanup remain unverified until GitHub Actions runs.
+`actionlint` is not installed and no two semantic-version GHCR images exist yet.
+Evidence:
+[release/rollback receipt](evidence/tasks/release-rollback-2026-12-16.md).
+
+**One concrete next step:** after two labeled GHCR semantic-version images are
+available, run `Disposable staging release and rollback` from `main`, provide
+both known image digests, leave `deploy_release` false, and confirm the drill
+records a healthy rollback to the previous version.
+## Disposable staging verification - 2026-12-16
+
+Added `staging-verification` after the existing quality and container gates in
+`.github/workflows/backend-ci.yml`. After container verification passes, its
+one-day image artifact is transferred to a separate disposable runner, where
+the loaded image ID is checked against the verified build. New
+`infra/csv-pipeline/compose.staging.yaml` requires that SHA-tagged image without
+building/pulling, uses separate non-secret `staging.env.example` runtime
+configuration, starts app and worker on loopback with health checks, then runs
+`staging_smoke.py` against only the synthetic clean CSV. Failure logs are
+collected and the runner-scoped containers, network and volume are always
+removed. Added the explanation and local procedure in
+[disposable staging](docs/cicd/03-disposable-staging.md); this is not a
+persistent staging deployment.
+
+Local Compose config validation passed: exactly app/worker, shared SHA-like
+image, loopback-only app binding, one staging volume, and no build configuration.
+The smoke script compiled and its help path passed. `git diff --check` passed.
+The focused existing CSV upload and packaging suites passed: **32 tests** using
+an explicit `%TEMP%` pytest base (the default temp/cache path denied writes).
+Docker Engine is unavailable, so no local image load, startup, health, upload,
+smoke or cleanup execution occurred. actionlint/YAML parser are unavailable;
+hosted artifact handoff remains unverified. Evidence:
+[staging verification](evidence/tasks/disposable-staging-2026-12-16.md).
+
+**One concrete next step:** run `Backend CI` on GitHub and inspect
+`staging-verification` for the image-ID match, health checks, synthetic counts,
+failure logs and cleanup of the `fraudlens-stage-*` project.
+
+## Controlled GHCR publication - 2026-12-16
+
+Extended `.github/workflows/backend-ci.yml` with an opt-in manual publication
+request and separate `publish-container` job. The job requires backend,
+synthetic data-quality, frontend and fixture-container verification to succeed;
+it downloads only that run's saved image and confirms the loaded Docker image ID
+matches the verified image ID before tagging/pushing. The sole write permission
+is `packages: write` on the publisher job. Publication is constrained to manual
+dispatch from `main` or canonical `vMAJOR.MINOR.PATCH` refs, includes the full
+commit SHA tag, records registry digests in the run summary, and leaves ordinary
+push/PR runs unable to publish. Added package, tag/digest and operator guidance
+in [GHCR publication](docs/cicd/02-ghcr-publication.md).
+
+No image was published and no deployment, commit or push occurred. Local Docker
+Engine remains unavailable; actionlint and a local YAML parser are not installed.
+All 7 multiline workflow shell blocks pass `bash -n`; the extracted ref/tag guard
+accepts `main` and `v1.2.3` and rejects a feature branch and malformed tag;
+`git diff --check` passes. GHCR's new-package private default is documented,
+along with the manual visibility/access review needed before first publication.
+Evidence: [GHCR publication receipt](evidence/tasks/ghcr-publication-2026-12-16.md).
+
+**One concrete next step:** review the authorized ref/input guard and run local
+static checks; later, after GitHub verification and human approval, manually run
+Backend CI with `publish=true` and inspect the package visibility and digest.
+
+## Fixture container verification - 2026-12-16
+
+Moved the existing isolated Docker/Compose and browser journey from
+`.github/workflows/csv-pipeline.yml` into a new `container-verification` job in
+`.github/workflows/backend-ci.yml`. It requires the backend regression,
+synthetic data-quality and frontend jobs to pass first. The new job validates
+fixture Compose configuration, builds the current combined app/worker image,
+scans an image archive with digest-pinned Trivy (HIGH/CRITICAL block), starts
+the app and worker with Compose readiness checks, reuses the synthetic CSV and
+browser verifiers, prints recent service logs on failure, and removes only its
+per-run project and synthetic volume. The protected model workflow and
+`compose.model.yaml` were not changed; no image or restricted artifact is
+published.
+
+Local verification: Docker CLI 28.3.2 and Compose 2.39.1 are installed. Fixture
+`docker compose config --quiet` passed (exit 0). The Docker Engine is unavailable
+(`docker_engine` named pipe absent), so image build, container start, health,
+Trivy scan and synthetic smoke execution could not run. actionlint is not
+installed locally. Details: [container CI evidence](evidence/tasks/container-verification-2026-12-16.md).
+
+**One concrete next step:** run the updated Backend CI workflow on GitHub and
+inspect the `container-verification` job's Compose readiness, Trivy findings,
+synthetic/browser results, failure logs if any, and cleanup.
+
+## DevSecOps checks - 2026-12-16
+
+Added `.github/workflows/devsecops.yml` with independent Gitleaks history,
+locked Python dependency, and npm lockfile audit jobs. All jobs use `pull_request`,
+only `contents: read`, bounded timeouts, no deployment secrets or protected
+artifacts, and immutable full-SHA action references. Gitleaks comments, summaries,
+and SARIF upload are disabled. Added the findings, blocking/informational
+thresholds, commands, and manual review notes in
+`docs/cicd/01-devsecops.md`. Existing workflows and the protected original-model
+workflow were not altered by this task.
+
+Local validation: `uv export --locked --all-groups --no-emit-project` passed and
+exported 56 locked packages with hashes. Python advisory audit could not run
+because PyPI network access is denied. `npm.cmd audit --package-lock-only
+--audit-level=moderate` reached npm but advisory endpoint access was denied.
+Gitleaks and actionlint are not installed locally. `git diff --check` passed;
+no local scan result or clean vulnerability status is claimed. Evidence:
+[DevSecOps checks](evidence/tasks/devsecops-2026-12-16.md).
+
+**One concrete next step:** review the security workflow and findings document,
+then run its first hosted GitHub Actions execution to verify scanner licensing,
+advisory connectivity, and current findings before requiring the gate.
+
+## Synthetic data pipeline quality gate - 2026-12-16
+
+Added an independent `data-pipeline-quality` job to
+`.github/workflows/backend-ci.yml` with a seven-day JUnit report artifact. It
+runs the existing synthetic CSV suite covering schema/columns/types, duplicates
+and row reconciliation, idempotency, temporal features/no future leakage, and
+prediction reproducibility/provenance. The general backend regression job
+excludes the CSV pipeline tests to avoid rerunning them. The CSV-specific
+workflow retains source/lock hygiene and the isolated container journey, with
+redundant test/lint invocations removed. `test_actual_model.py` remains
+excluded; the protected model-validation workflow is unchanged. No new tests
+were needed.
+
+Local validation: **427 CSV pipeline tests passed** in 266.01s; the separate
+backend regression scope passed **1480, with 2 skipped**, in 275.13s. Ruff and
+the privacy/generated-output audit passed (1277 files). The data JUnit report
+had 427 cases and zero failures/errors. Pytest warned that the workstation could
+not write its optional cache; test execution/report succeeded. Hosted artifact
+upload/retention still need an Actions run. Evidence: [data pipeline gate](evidence/tasks/data-pipeline-quality-gate-2026-12-16.md).
+
+**One concrete next step:** push this branch when ready and confirm the quality
+job passes and uploads `data-pipeline-quality-report` in Actions.
+
 ## CI efficiency optimization - 2026-12-16
 
 Improved `.github/workflows/backend-ci.yml` and `.github/workflows/csv-pipeline.yml`
@@ -1206,3 +1361,27 @@ Read AGENTS and this handoff before further work; preserve existing local change
 - Verify the current local/remote branch state with Git. The concrete next
   development step remains Feature 002 tasks.md generation and source/contract
   audit; human, Phase 2, dataset and implementation gates remain open.
+## Independent CI/CD review - 2026-12-16
+
+Reviewed `ci-cd-implementation` (`c5ccf35`) against
+`feature/csv-mlops-pipeline` (`7df8323`). The requested branch spelling
+`ci-cd-implmentation` does not exist. The branch ref is one commit ahead and
+contains only the initial backend/frontend CI and audit slice; subsequent
+data-quality, DevSecOps, container, GHCR, staging and release work is still
+uncommitted in the workspace. Independent review recommendation: **NO GO** as
+a complete CI/CD merge. Security scans are not gating publication, some core
+actions are mutable-tag referenced, and hosted/container/release behavior has
+no execution evidence. See [final review](docs/cicd/final-review.md).
+
+Local results: backend **1,480 passed, 2 skipped** with workflow PYTHONPATH;
+data pipeline **427 passed**, frontend **376 passed**, release guard **5
+passed**, Python/Ruff/type/build/Compose-config/shell syntax checks passed.
+Registry access blocked npm and pip vulnerability audits; Docker Engine,
+actionlint, Gitleaks, and Trivy are unavailable. No GitHub-hosted runs are
+verified. Review prompt and detailed evidence are recorded in
+`prompts/development/2026-12-16-final-cicd-review.md` and
+`evidence/tasks/final-cicd-review-2026-12-16.md`.
+
+**One concrete next step:** move only the intended CI/CD files into the branch,
+resolve the review risks, then obtain successful hosted PR runs and review
+actual status names before requesting merge.
