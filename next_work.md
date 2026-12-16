@@ -1,3 +1,62 @@
+## CI efficiency optimization - 2026-12-16
+
+Improved `.github/workflows/backend-ci.yml` and `.github/workflows/csv-pipeline.yml`
+with explicit uv cache dependency inputs, branch-scoped cancellation, descriptive
+backend/frontend CI labels, and retained job limits. The backend CI workflow now
+uploads backend and frontend JUnit reports as seven-day artifacts. Backend and
+frontend remain independent jobs; the CSV container journey still follows its
+fixture-validation job. No application code, test behavior, dependencies,
+deployment steps, or protected model-validation workflow changed.
+
+Local checks: frontend **376 passed**, typecheck/build/browser-harness check and
+Ruff passed; focused backend report verification **54 passed** and wrote valid
+JUnit XML. Full backend suite had passed in the preceding backend CI task. A
+local GitHub workflow linter is unavailable; hosted cache, cancellation,
+timeout, artifact and duration behavior remain to be confirmed on Actions.
+Details: [CI optimization evidence](evidence/tasks/ci-efficiency-2026-12-16.md).
+
+**One concrete next step:** observe one GitHub Actions run and confirm both
+reports upload, then compare its durations with a prior run under similar
+cache conditions.
+
+## Frontend CI job - 2026-12-16
+
+Extended `.github/workflows/backend-ci.yml` with an independent `frontend` job
+using Node 24.21.0, npm lockfile install, Vitest, TypeScript typecheck, production
+build, and the existing strict CSV browser-harness typecheck. No `needs` relation
+connects it to `backend`, so GitHub can schedule them in parallel. Moved the
+frontend test/typecheck/build steps out of `csv-pipeline.yml` to avoid duplicate
+frontend validation there; its isolated browser container job retains its own
+Node setup. The protected original-model workflow is unchanged.
+
+Local verification with Node 24.21.0/npm 11.19.0: frontend **376 tests passed
+(27 files)**, typecheck passed, build passed, strict browser harness TypeScript
+passed. Build still reports existing chunk-size and dynamic-import warnings.
+No frontend lint script is configured. Checks used existing `web/node_modules`;
+fresh `npm ci` was not run locally. Details: [frontend CI evidence](evidence/tasks/frontend-ci-implementation-2026-12-16.md).
+No commit, push, or hosted run was performed.
+
+**One concrete next step:** review and publish the branch, then inspect both
+`backend` and `frontend` jobs under the `Backend CI` run on GitHub.
+
+## Backend CI workflow - 2026-12-16
+
+Added `.github/workflows/backend-ci.yml` on `ci-cd-implementation`. It runs on
+all branch pushes and pull requests with read-only repository permission, uses
+the existing Python 3.14.10/uv 0.13.8 locked setup, runs the established Ruff
+scope, and runs the full fixture backend suite. The protected manual original-
+model workflow is unchanged; `test_actual_model.py` stays excluded here.
+
+Local Ruff passed. The full backend suite passed: 1907 passed, 2 existing skips,
+7 warnings, 539.22s. The locked sync could not download `arrow==1.4.0` because
+network access is denied in this environment; checks ran using the existing
+Python 3.14.10 `.venv`. No formatting check is configured. Details and exact
+commands: [backend CI evidence](evidence/tasks/backend-ci-implementation-2026-12-16.md).
+No commit, push, or hosted run was performed.
+
+**One concrete next step:** review and publish this branch, then inspect the new
+`Backend CI` Actions run and keep the existing protected model workflow separate.
+
 ## Feature 008 original model and remaining implementation - 2026-12-11
 
 Verified and installed the supplied original pinned model/manifest and supporting
