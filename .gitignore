@@ -28,6 +28,7 @@ coverage/
 htmlcov/
 coverage.xml
 junit.xml
+test-reports/
 *.log
 
 # Local environment values; reviewed examples remain shareable

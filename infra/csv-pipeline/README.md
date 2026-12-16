@@ -66,24 +66,38 @@ default mount. Model/calibration positives remain governed by their own gates.
 
 ## CI and required model verification
 
-Standard `csv-pipeline.yml` runs scoped and full backend fixture regressions,
-web tests/typecheck/build, label-boundary checks and the tracked private/generated
-file audit. It explicitly excludes `test_actual_model.py` and states actual-model
-coverage UNVERIFIED. Full-suite importlib mode plus explicit helper paths avoids
-duplicate test basenames; an absolute PYTHONPATH also reaches subprocess checks.
-The standard suite runs an artifact-free preflight of the required lane's CSV
-ledger/vectors, with file reads restricted to the reviewed synthetic fixture.
-This preflight never substitutes for native-score verification.
+`backend-ci.yml` runs independent backend regression, synthetic data quality,
+and frontend validation jobs. Its `container-verification` job waits for all
+three to pass, then validates the fixture Compose file and builds this existing
+image once for both app and worker services. It scans the local image archive
+with a digest-pinned Trivy image; high and critical vulnerabilities fail the job
+without an ignore-unfixed rule. It then reuses `verify_compose.py` for readiness,
+non-root/read-only and health checks, synthetic CSV upload/reconciliation,
+idempotency, worker recovery, and persisted state across container recreation.
+The existing Chrome/CDP journey runs against the same local image and synthetic
+fixture. On failure the workflow prints recent Compose logs, then always removes
+only its run-specific containers, network, and synthetic volume. The image and
+verification receipts are not published or uploaded. Hosted execution remains
+unverified until the workflow runs on GitHub.
 
-After that validation, a separate isolated container job builds the locked image
-locally, records its inspected ID, checkout revision and lock digests, and runs
-the upload/worker-down/idempotency/recreation journey. It then starts the same
-image for the real Chrome/CDP browser journey. The runner must provide Chrome or
-Chromium; the job fails explicitly if neither is installed. No npm browser
-dependency is added. Both harness and job cleanup stop only their verification
-project, retaining state. Receipts appear in job logs and the workflow summary;
-the image is never pushed to a registry. Hosted execution remains unverified
-until this workflow actually runs.
+`csv-pipeline.yml` now retains the source/lock/private-data hygiene audit for
+its existing branch scope. It no longer runs a duplicate container journey.
+Neither ordinary workflow runs `test_actual_model.py`; actual-model coverage
+remains UNVERIFIED in fixture CI. The separate model-release workflow remains
+manual, main-only and restricted to its dedicated runner/environment and
+operator-provisioned read-only artifact mount. This container job does not read
+or mount model artifacts and does not replace model integrity/parity checks.
+
+After the verified container job succeeds, `backend-ci.yml` transfers its
+one-day image artifact to a disposable `staging-verification` job. That job
+checks the same image ID, starts the app and worker with `compose.staging.yaml`,
+waits for both health checks, and runs `staging_smoke.py` against only the
+synthetic `clean.csv` fixture. Staging configuration lives in
+`staging.env.example`; no credentials are needed. The project binds only to
+loopback and its containers, network and volume are removed after the run. This
+is a staging verification exercise, not a persistent deployment. See
+[`docs/cicd/03-disposable-staging.md`](../../docs/cicd/03-disposable-staging.md)
+for the local steps and environment distinctions.
 
 The separate model-release workflow is manual, main-only, contents-read-only,
 and uses the dedicated `self-hosted,linux,x64,csv-model-release` runner. Repository

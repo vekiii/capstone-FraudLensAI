@@ -4,6 +4,13 @@ on:
   push:
     branches: ['**']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified image to GHCR (manual approval; main or vMAJOR.MINOR.PATCH only)
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +21,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend lint and tests
+    name: Backend regression tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -40,14 +47,11 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked --all-groups
 
-      - name: Lint backend and CSV pipeline tests
-        run: uv run --locked python -m ruff check backend/src/fraudlens/csv_pipeline backend/src/fraudlens/main.py backend/tests/csv_pipeline
-
       - name: Prepare backend test report directory
         run: mkdir -p test-reports
 
       - name: Run backend tests and write JUnit report
-        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline/test_actual_model.py --junitxml=test-reports/backend-junit.xml
+        run: uv run --locked python -m pytest backend/tests -q -ra --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration" --ignore=backend/tests/csv_pipeline --junitxml=test-reports/backend-junit.xml
 
       - name: Upload backend test report
         if: always()
@@ -55,6 +59,54 @@ jobs:
         with:
           name: backend-test-report
           path: test-reports/backend-junit.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  data-pipeline-quality:
+    name: Synthetic data pipeline quality gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: ${{ github.workspace }}/backend/src
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: '0.13.8'
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+
+      - name: Install locked dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Check tracked files for private or generated data
+        run: uv run --locked python infra/csv-pipeline/audit.py
+
+      - name: Lint pipeline code and tests
+        run: uv run --locked python -m ruff check backend/src/fraudlens/csv_pipeline backend/src/fraudlens/main.py backend/tests/csv_pipeline
+
+      - name: Prepare data quality report directory
+        run: mkdir -p test-reports
+
+      - name: Run synthetic data pipeline tests and write JUnit report
+        run: uv run --locked python -m pytest backend/tests/csv_pipeline -q -ra --ignore=backend/tests/csv_pipeline/test_actual_model.py --junitxml=test-reports/data-pipeline-quality.xml
+
+      - name: Upload synthetic data pipeline quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-pipeline-quality-report
+          path: test-reports/data-pipeline-quality.xml
           if-no-files-found: warn
           retention-days: 7
 
@@ -104,3 +156,265 @@ jobs:
 
       - name: Type-check the CSV browser harness
         run: node web/node_modules/typescript/bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2022 --module ESNext --moduleResolution Bundler --types node --typeRoots web/node_modules/@types --skipLibCheck evals/csv_pipeline/browser.ts
+
+  container-verification:
+    name: Build, scan, and verify fixture containers
+    needs: [backend, data-pipeline-quality, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      image-id: ${{ steps.image.outputs.image_id }}
+    env:
+      CSV_PIPELINE_PORT: '18080'
+      CSV_PIPELINE_IMAGE: fraudlens-csv-pipeline:ci-${{ github.sha }}
+      CSV_PIPELINE_PROJECT: csv-verify-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out repository without persisting credentials
+        id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Python for the existing container verifier
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14.10'
+
+      - name: Set up Node.js for the browser smoke test
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '24.21.0'
+
+      - name: Validate fixture Docker Compose configuration
+        id: compose_config
+        shell: bash
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_PROJECT" --file infra/csv-pipeline/compose.yaml config --quiet
+
+      - name: Calculate conservative release compatibility labels
+        id: compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            image_version="$GITHUB_REF_NAME"
+          else
+            image_version=unreleased
+          fi
+          python infra/csv-pipeline/release_metadata.py --version "$image_version" --github-output "$GITHUB_OUTPUT"
+
+      - name: Build the existing fixture application image
+        shell: bash
+        run: |
+          docker --config .cache/docker build \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${{ steps.compatibility.outputs.version }}" \
+            --label "org.fraudlens.database-schema.sha256=${{ steps.compatibility.outputs.db_schema }}" \
+            --label "org.fraudlens.model-contract.sha256=${{ steps.compatibility.outputs.model_contract }}" \
+            --file infra/csv-pipeline/Dockerfile \
+            --tag "$CSV_PIPELINE_IMAGE" .
+
+      - name: Record the verified image ID
+        id: image
+        shell: bash
+        run: echo "image_id=$(docker --config .cache/docker image inspect "$CSV_PIPELINE_IMAGE" --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+
+      - name: Export the local image for scanning
+        run: docker --config .cache/docker save "$CSV_PIPELINE_IMAGE" --output "$RUNNER_TEMP/fraudlens-image.tar"
+
+      - name: Scan image for high and critical vulnerabilities with Trivy
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker --config .cache/docker run --rm \
+            --volume "$RUNNER_TEMP/fraudlens-image.tar:/tmp/fraudlens-image.tar:ro" \
+            --volume "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /tmp/fraudlens-image.tar --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --timeout 10m
+
+      - name: Verify isolated HTTP, health, recovery, and synthetic CSV behavior
+        run: python infra/csv-pipeline/verify_compose.py --project "$CSV_PIPELINE_PROJECT" --port 18080 --image "$CSV_PIPELINE_IMAGE" --output .cache/ci-container.json
+
+      - name: Run the existing browser smoke journey with synthetic data
+        shell: bash
+        run: |
+          if ! browser_path="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"; then
+            echo 'Required installed Chrome/Chromium is absent; browser verification fails rather than skips.' >&2
+            exit 1
+          fi
+          docker --config .cache/docker compose --project-name "$CSV_PIPELINE_PROJECT" --file infra/csv-pipeline/compose.yaml up -d --no-build --wait --wait-timeout 60
+          node evals/csv_pipeline/browser.ts --base http://127.0.0.1:18080 --browser "$browser_path" --output .cache/ci-browser.json
+
+      - name: Hand off verified image to staging and authorized publication
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-container-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fraudlens-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Collect container logs after a failure
+        if: failure()
+        shell: bash
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_PROJECT" --file infra/csv-pipeline/compose.yaml logs --no-color --timestamps --tail=200 || true
+
+      - name: Remove only this run's containers, network, and synthetic volume
+        if: always() && steps.checkout.outcome == 'success' && steps.compose_config.outcome == 'success'
+        shell: bash
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_PROJECT" --file infra/csv-pipeline/compose.yaml down --volumes --remove-orphans
+
+  staging-verification:
+    name: Verify disposable synthetic staging deployment
+    needs: [backend, data-pipeline-quality, frontend, container-verification]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CSV_PIPELINE_IMAGE: fraudlens-csv-pipeline:ci-${{ github.sha }}
+      CSV_PIPELINE_RUNTIME_ENV_FILE: ${{ github.workspace }}/infra/csv-pipeline/staging.env.example
+      CSV_PIPELINE_STAGING_PORT: '18081'
+      CSV_PIPELINE_STAGING_PROJECT: fraudlens-stage-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out repository without persisting credentials
+        id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Download the image from the verified container job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-container-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-image
+
+      - name: Load the verified image and confirm its image ID
+        shell: bash
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.container-verification.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          docker --config .cache/docker load --input "$RUNNER_TEMP/verified-image/fraudlens-image.tar"
+          actual_image_id="$(docker --config .cache/docker image inspect "$CSV_PIPELINE_IMAGE" --format '{{.Id}}')"
+          if [[ -z "$EXPECTED_IMAGE_ID" || "$actual_image_id" != "$EXPECTED_IMAGE_ID" ]]; then
+            echo 'Staging image does not match the image that passed container verification.' >&2
+            exit 1
+          fi
+
+      - name: Validate staging Compose configuration
+        id: compose_config
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_STAGING_PROJECT" --file infra/csv-pipeline/compose.staging.yaml config --quiet
+
+      - name: Start isolated staging app and worker and wait for health
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_STAGING_PROJECT" --file infra/csv-pipeline/compose.staging.yaml up -d --no-build --wait --wait-timeout 90
+
+      - name: Run the synthetic staging HTTP smoke test
+        run: python infra/csv-pipeline/staging_smoke.py --base "http://127.0.0.1:$CSV_PIPELINE_STAGING_PORT" --output .cache/staging-smoke.json
+
+      - name: Confirm staged containers use the verified image and are healthy
+        shell: bash
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.container-verification.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          for service in app worker; do
+            container_id="$(docker --config .cache/docker compose --project-name "$CSV_PIPELINE_STAGING_PROJECT" --file infra/csv-pipeline/compose.staging.yaml ps -q "$service")"
+            image_id="$(docker --config .cache/docker inspect --format '{{.Image}}' "$container_id")"
+            health="$(docker --config .cache/docker inspect --format '{{.State.Health.Status}}' "$container_id")"
+            [[ "$image_id" == "$EXPECTED_IMAGE_ID" && "$health" == healthy ]]
+          done
+
+      - name: Collect staging logs after a failure
+        if: failure()
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_STAGING_PROJECT" --file infra/csv-pipeline/compose.staging.yaml logs --no-color --timestamps --tail=200 || true
+
+      - name: Remove disposable staging containers and synthetic volume
+        if: always() && steps.checkout.outcome == 'success' && steps.compose_config.outcome == 'success'
+        run: docker --config .cache/docker compose --project-name "$CSV_PIPELINE_STAGING_PROJECT" --file infra/csv-pipeline/compose.staging.yaml down --volumes --remove-orphans
+
+  publish-container:
+    name: Publish verified image to private GHCR
+    needs: [backend, data-pipeline-quality, frontend, container-verification, staging-verification]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download the image artifact from this verified run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-container-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-image
+
+      - name: Load and confirm the verified image ID
+        id: image
+        shell: bash
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.container-verification.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          docker load --input "$RUNNER_TEMP/verified-image/fraudlens-image.tar"
+          image_id="$(docker image inspect "fraudlens-csv-pipeline:ci-$GITHUB_SHA" --format '{{.Id}}')"
+          if [[ -z "$EXPECTED_IMAGE_ID" || "$image_id" != "$EXPECTED_IMAGE_ID" ]]; then
+            echo "Loaded image ID does not match the image that passed verification." >&2
+            exit 1
+          fi
+          echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
+
+      - name: Validate authorized release reference and prepare immutable tags
+        id: tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags=("$GITHUB_SHA")
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            : # Main publishes only the commit-SHA tag.
+          elif [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            tags+=("$GITHUB_REF_NAME")
+          else
+            echo "Publication is allowed only from main or a vMAJOR.MINOR.PATCH tag." >&2
+            exit 1
+          fi
+          {
+            echo "image_repo=$image_repo"
+            printf 'tags=%s\n' "${tags[*]}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to GHCR with the job-scoped token
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker --config "$RUNNER_TEMP/docker-config" login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+
+      - name: Push the verified image and record its immutable digest
+        shell: bash
+        env:
+          IMAGE_REPO: ${{ steps.tags.outputs.image_repo }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE_ID: ${{ steps.image.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          summary_file="$RUNNER_TEMP/ghcr-digests.md"
+          printf 'Verified image ID: `%s`\n\n' "$IMAGE_ID" > "$summary_file"
+          read -r -a tags <<< "$TAGS"
+          for tag in "${tags[@]}"; do
+            reference="$IMAGE_REPO:$tag"
+            docker --config "$RUNNER_TEMP/docker-config" tag "$IMAGE_ID" "$reference"
+            push_log="$RUNNER_TEMP/push-${tag//[^a-zA-Z0-9_.-]/_}.log"
+            docker --config "$RUNNER_TEMP/docker-config" push "$reference" 2>&1 | tee "$push_log"
+            digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$push_log" | tail -n 1)"
+            if [[ -z "$digest" ]]; then
+              echo "Could not read the registry digest for $reference." >&2
+              exit 1
+            fi
+            printf -- '- `%s@%s`\n' "$IMAGE_REPO" "$digest" >> "$summary_file"
+          done
+          cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
