@@ -1385,3 +1385,29 @@ verified. Review prompt and detailed evidence are recorded in
 **One concrete next step:** move only the intended CI/CD files into the branch,
 resolve the review risks, then obtain successful hosted PR runs and review
 actual status names before requesting merge.
+
+## Gitleaks fingerprint exception audit — 2026-12-17
+
+On `ci-cd-implementation` at `aed3160401385b07137e8d44c7e4b791c6e19733`, added 76 exact fingerprint exceptions for findings validated against the redacted inventory and 30 verified groups. CRED-002 remains excluded. Gitleaks 8.30.1 baseline history scan: 77 findings; exception scan: one finding, the exact CRED-002 fingerprint; the 76 removed fingerprints match the approved list exactly. Current-tree snapshot scan reported 36 separately. Disposable-repository regression confirmed a new synthetic `generic-api-key` finding still fails. Final bounded investigation found CRED-002 is reproducibly a checksum over the documented historical API baseline, used by the proposal validator as an amendment precondition; it remains deliberately detectable under the requested 76-entry policy.
+
+Evidence and commands: [Gitleaks exception audit](docs/cicd/gitleaks-exception-audit.md). Original task record: [prompt](prompts/development/2026-12-17-gitleaks-exception-audit.md). Local Docker Engine was unavailable, so pinned-container integration remains unverified; run the DevSecOps workflow on GitHub and review CRED-002 exception policy separately.
+
+**One concrete next step:** review the 76-entry exception diff and CRED-002 provenance note, then run the updated DevSecOps workflow on GitHub to validate the pinned container invocation.
+
+## Gitleaks classification and 77-fingerprint remediation — 2026-12-17 (supersedes the earlier 76-entry status)
+
+Updated the external redacted classification report: 31 verified non-sensitive groups, 77 confirmed false-positive findings, zero unresolved findings, and zero credentials. CRED-002 was independently verified as a SHA-256 integrity precondition over UTF-8 baseline `api.md` text. Its original source Git revision remains unknown as a separate contract data-provenance limitation.
+
+`.gitleaksignore` now has 77 exact fingerprints. Local Gitleaks 8.30.1 results: no-exception full-ref history baseline 77 findings (exit 1), post-exception history 0 (exit 0; exact fingerprint delta), current-tree directory scan 36 (exit 1, reported separately), and same-path disposable positive regression 1 generic-api-key finding (exit 1). The scanner still detects new findings in previously affected paths. The GHCR container itself was not run locally because Docker Engine is unavailable.
+
+Evidence: [Gitleaks exception audit](docs/cicd/gitleaks-exception-audit.md); [task prompt](prompts/development/2026-12-17-gitleaks-exception-audit.md). Updated classification report is outside the repository at `%TEMP%\fraudlens-gitleaks-audit\gitleaks-classification-report.json`.
+
+**One concrete next step:** run the DevSecOps workflow on GitHub to verify the pinned container loads `.gitleaksignore` and preserves the expected new-finding failure behavior.
+
+## Trivy container findings remediation — 2026-12-17
+
+Updated only `infra/csv-pipeline/Dockerfile`: pinned and upgraded 18 Bookworm packages with Trivy-listed fixes and upgraded the Python base installer to pip 26.3.1. Python 3.14.10, Bookworm, uv.lock, pyproject.toml, ML versions, multi-stage build and UID 10001 remain unchanged. Baseline Trivy was 40 HIGH/CRITICAL (Debian 35, Python 5); final scan is 18 (Debian 17, Python 1), and still fails closed. Remaining Debian packages have no listed Bookworm fix; Trivy's setuptools finding is SBOM-derived and no installed distribution/file was found. No exceptions or threshold changes were made.
+
+Verification: image build passed; uv lock check passed; backend 1,480 passed/2 skipped; data pipeline 427 passed; isolated Compose HTTP/synthetic test passed with both containers healthy, non-root/read-only, recovery and cleanup verified. Final Trivy: 15 HIGH/2 CRITICAL Debian plus 1 HIGH setuptools. Details and commands: [Trivy remediation receipt](evidence/tasks/trivy-remediation-2026-12-17.md). Existing Gitleaks files were left untouched.
+
+**One concrete next step:** confirm the `setuptools` component provenance with the Trivy/SBOM owner and monitor Debian Bookworm advisories for fixes; rerun the pinned image scan after justified updates. Current branch remains blocked by 18 HIGH/CRITICAL findings.

@@ -18,7 +18,28 @@ RUN python -c "import platform; assert platform.python_version() == '3.14.10'" \
     && uv sync --locked --no-dev --group ml --group investigation --no-install-project
 
 FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1=12.2.0-14+deb12u1 \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        bsdutils=1:2.38.1-5+deb12u4 \
+        libblkid1=2.38.1-5+deb12u4 \
+        libmount1=2.38.1-5+deb12u4 \
+        libsmartcols1=2.38.1-5+deb12u4 \
+        libuuid1=2.38.1-5+deb12u4 \
+        mount=2.38.1-5+deb12u4 \
+        util-linux=2.38.1-5+deb12u4 \
+        util-linux-extra=2.38.1-5+deb12u4 \
+        libc-bin=2.36-9+deb12u15 \
+        libc6=2.36-9+deb12u15 \
+        libpam0g=1.5.2-6+deb12u3 \
+        libpam-modules=1.5.2-6+deb12u3 \
+        libpam-modules-bin=1.5.2-6+deb12u3 \
+        libpam-runtime=1.5.2-6+deb12u3 \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 \
+        login=1:4.13.1+dfsg1-0+deb12u1 \
+        passwd=1:4.13.1+dfsg1-0+deb12u1 \
+        zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    && apt-get install -y --no-install-recommends libgomp1=12.2.0-14+deb12u1 \
+    && python -m pip install --no-cache-dir --upgrade pip==26.3.1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 fraudlens \
     && useradd --uid 10001 --gid 10001 --no-create-home fraudlens \
