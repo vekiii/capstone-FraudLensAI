@@ -1,3 +1,36 @@
+## PR #13 fixture CI failure follow-up — 2026-12-18
+
+After `dcfff05` was pushed, both reported CSV Pipeline MVP Actions runs failed in
+the same backend regression step. Their attached logs are duplicate executions:
+**1,939 passed, 36 skipped, 4 errors**. The four parametrized cases in
+`backend/tests/integration/test_local_contribution_flow.py` eagerly constructed
+`ModelScorer` from ignored frozen-model inputs before checking the optional
+verified sidecar. Those private model/feature inputs are absent on fixture-only
+GitHub runners, so setup errored instead of reporting the cases as unavailable.
+
+Updated the module fixture to skip when the ignored model artifact directory or
+feature snapshot directory is absent. Present but malformed inputs still go
+through the existing fail-closed loaders. Local targeted command completed with
+**6 skipped** because this workstation lacks the ignored sidecar/bridge; it did
+not reproduce the GitHub-only absent-model path. The first local attempt was
+blocked by machine cache/temp permissions; the successful rerun used a
+workspace-local UV cache and pytest basetemp. `git diff --check` passed. No
+full-suite rerun, commit, push, or fresh hosted Actions run has occurred for
+this patch. Details: [CI failure repair evidence](evidence/tasks/pr13-ci-failure-2026-12-18.md)
+and [original request](prompts/development/2026-12-18-pr13-ci-failure.md).
+
+**One concrete next step:** review and publish this narrow fixture-skip patch,
+then inspect the resulting Actions run; do not describe the existing failed runs
+as repaired.
+
+The contributor subsequently attached two more logs. They are byte-for-byte
+identical to each other and repeat the original 1,939 passed / 36 skipped / 4
+errors result. They therefore confirm no change in the failure and do not test
+the uncommitted fixture guard: the failing run used a source revision before
+this patch. The requested fixture fix and its handoff/evidence are now committed
+and pushed as `fix(ci): skip optional model flow without frozen inputs`; inspect
+a fresh Actions run for the actual post-fix result.
+
 ## PR #13 controlled local integration — 2026-12-18
 
 Fetched `origin/main` (`bee6ff9`) and merged it into `feature/csv-mlops-pipeline`.
