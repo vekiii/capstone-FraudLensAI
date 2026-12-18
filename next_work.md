@@ -1,3 +1,25 @@
+## Trivy current-failure diagnostics — 2026-12-18
+
+The supplied GitHub Actions excerpt shows successful Trivy image/database
+downloads and the HIGH/CRITICAL scan starting on Debian 12.15. Exit 1 is the
+configured blocking policy; the log had no finding list because Trivy wrote
+JSON. Fixed the separate CycloneDX warning by enabling vuln scanning for that
+SBOM. The gated JSON step now prints every HIGH/CRITICAL CVE, package and
+installed/fixed version, then returns Trivy's original exit status. Reports
+remain uploaded after a failed scan.
+
+Verified locally: container security workflow regression tests **4 passed**;
+`git diff --check` passed. Hosted rescan not yet run, and no CVE remediation or
+passing scan is claimed. Docker Linux engine is unavailable locally. The
+previous current-at-the-time report listed 17 Debian findings and the
+setuptools SBOM record, but it cannot substitute for the report from this run.
+
+Evidence: [Trivy follow-up](evidence/tasks/container-security-2026-12-18.md).
+
+**One concrete next step:** review the next hosted run's printed findings and
+Trivy artifact, then apply verified package/base-image fixes while retaining
+the same gate.
+
 ## Container security remediation — 2026-12-18
 
 Added SHA-pinned Node.js 24 workflow actions, Trivy CycloneDX/JSON report

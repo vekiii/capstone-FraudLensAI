@@ -39,8 +39,12 @@ def test_trivy_sbom_and_vulnerability_report_are_retained_after_scan_failure() -
     upload = workflow.index("Upload Trivy SBOM and vulnerability report", scan)
     upload_block = workflow[upload : workflow.find("\n      - name:", upload + 1)]
     assert "--format cyclonedx" in workflow
+    assert "--scanners vuln --format cyclonedx" in workflow
     assert "--format json" in workflow
     assert "--output /reports/" in workflow
+    assert "scan_status=$?" in workflow
+    assert 'exit "$scan_status"' in workflow
+    assert "Trivy HIGH/CRITICAL summary" in workflow
     assert "if: always()" in upload_block
     assert "fraudlens-image.cdx.json" in workflow
     assert "vulnerability-report.json" in workflow

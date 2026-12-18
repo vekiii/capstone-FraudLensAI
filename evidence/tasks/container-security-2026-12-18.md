@@ -1,5 +1,30 @@
 # Container security CI repair — 2026-12-18
 
+## Follow-up: Trivy failure output diagnosis
+
+The user supplied the hosted scan log from 2026-12-18. Trivy image pull and
+vulnerability database update both completed; the scan identified Debian
+12.15 and started Debian/Python package scanning. The final exit code 1 is
+consistent with the unchanged `--severity HIGH,CRITICAL --exit-code 1` policy.
+The excerpt contains no finding details because the gate writes JSON to a file.
+The CycloneDX warning is separate: that first invocation did not pass
+`--scanners vuln`, so it generated a package SBOM without vulnerability data.
+
+Updated the workflow to explicitly include vulnerability data in the
+CycloneDX report. The gated JSON scan now captures Trivy's exit code, prints
+severity counts plus each HIGH/CRITICAL CVE/package/installed/fixed version
+from the JSON report, and exits with Trivy's original status. Report upload
+still runs after scan failure. The gate thresholds and suppression policy are
+unchanged. Added regression assertions for these behaviors.
+
+Verification: `backend/tests/integration/test_container_security_workflow.py`
+passed (4 tests); `git diff --check` passed. The local host still has no Docker
+Linux engine, so the edited workflow has not been run against an image here.
+The provided excerpt alone does not identify the current CVE records. No
+vulnerability remediation or passing Trivy result is claimed. The next hosted
+run must provide its console summary/JSON artifact before package-level fixes
+can be selected and validated.
+
 ## Request and scope
 
 Investigate the failing fixture image Trivy gate, remediate findings without

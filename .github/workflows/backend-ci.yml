@@ -233,8 +233,10 @@ jobs:
             --volume "$RUNNER_TEMP/trivy-cache:/root/.cache" \
             --volume "$report_dir:/reports" \
             ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /tmp/fraudlens-image.tar --format cyclonedx \
+            image --input /tmp/fraudlens-image.tar --scanners vuln --format cyclonedx \
             --output /reports/fraudlens-image.cdx.json --timeout 10m
+
+          set +e
           docker --config .cache/docker run --rm \
             --volume "$RUNNER_TEMP/fraudlens-image.tar:/tmp/fraudlens-image.tar:ro" \
             --volume "$RUNNER_TEMP/trivy-cache:/root/.cache" \
@@ -243,6 +245,43 @@ jobs:
             image --input /tmp/fraudlens-image.tar --scanners vuln \
             --severity HIGH,CRITICAL --exit-code 1 --timeout 10m \
             --format json --output /reports/vulnerability-report.json
+          scan_status=$?
+          set -e
+
+          if [[ -s "$report_dir/vulnerability-report.json" ]]; then
+            python - "$report_dir/vulnerability-report.json" <<'PY'
+          import json
+          import sys
+          from collections import Counter
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          findings = [
+              (result.get("Target", "unknown"), vulnerability)
+              for result in (report.get("Results") or [])
+              for vulnerability in (result.get("Vulnerabilities") or [])
+              if vulnerability.get("Severity") in {"HIGH", "CRITICAL"}
+          ]
+          counts = Counter(item[1].get("Severity", "UNKNOWN") for item in findings)
+          print(
+              "Trivy HIGH/CRITICAL summary: "
+              f"{counts['CRITICAL']} CRITICAL, {counts['HIGH']} HIGH, "
+              f"{len(findings)} total"
+          )
+          for target, item in findings:
+              print(
+                  " - "
+                  f"{item.get('Severity')} {item.get('VulnerabilityID')} "
+                  f"{item.get('PkgName')} {item.get('InstalledVersion')} "
+                  f"(fixed: {item.get('FixedVersion') or 'none listed'}; "
+                  f"target: {target})"
+              )
+          PY
+          else
+            echo "Trivy did not produce a vulnerability JSON report; scanner exit code: $scan_status" >&2
+          fi
+
+          exit "$scan_status"
 
       - name: Upload Trivy SBOM and vulnerability report
         if: always() && steps.image.outcome == 'success'
