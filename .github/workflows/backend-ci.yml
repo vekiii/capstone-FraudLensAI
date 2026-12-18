@@ -28,15 +28,15 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}/backend/src
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.10'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.8'
           enable-cache: true
@@ -55,7 +55,7 @@ jobs:
 
       - name: Upload backend test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: backend-test-report
           path: test-reports/backend-junit.xml
@@ -70,15 +70,15 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}/backend/src
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14.10'
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.8'
           enable-cache: true
@@ -103,7 +103,7 @@ jobs:
 
       - name: Upload synthetic data pipeline quality report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: data-pipeline-quality-report
           path: test-reports/data-pipeline-quality.xml
@@ -116,10 +116,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24.21.0'
           cache: npm
@@ -147,7 +147,7 @@ jobs:
 
       - name: Upload frontend test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: frontend-test-report
           path: test-reports/frontend-junit.xml
@@ -225,13 +225,33 @@ jobs:
       - name: Scan image for high and critical vulnerabilities with Trivy
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          set -euo pipefail
+          report_dir="$RUNNER_TEMP/trivy-reports"
+          mkdir -p "$report_dir" "$RUNNER_TEMP/trivy-cache"
           docker --config .cache/docker run --rm \
             --volume "$RUNNER_TEMP/fraudlens-image.tar:/tmp/fraudlens-image.tar:ro" \
             --volume "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            --volume "$report_dir:/reports" \
+            ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /tmp/fraudlens-image.tar --format cyclonedx \
+            --output /reports/fraudlens-image.cdx.json --timeout 10m
+          docker --config .cache/docker run --rm \
+            --volume "$RUNNER_TEMP/fraudlens-image.tar:/tmp/fraudlens-image.tar:ro" \
+            --volume "$RUNNER_TEMP/trivy-cache:/root/.cache" \
+            --volume "$report_dir:/reports" \
             ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             image --input /tmp/fraudlens-image.tar --scanners vuln \
-            --severity HIGH,CRITICAL --exit-code 1 --timeout 10m
+            --severity HIGH,CRITICAL --exit-code 1 --timeout 10m \
+            --format json --output /reports/vulnerability-report.json
+
+      - name: Upload Trivy SBOM and vulnerability report
+        if: always() && steps.image.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fixture-container-security-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trivy-reports/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Verify isolated HTTP, health, recovery, and synthetic CSV behavior
         run: python infra/csv-pipeline/verify_compose.py --project "$CSV_PIPELINE_PROJECT" --port 18080 --image "$CSV_PIPELINE_IMAGE" --output .cache/ci-container.json
@@ -285,7 +305,7 @@ jobs:
           persist-credentials: false
 
       - name: Download the image from the verified container job
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: verified-container-image-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/verified-image
@@ -345,7 +365,7 @@ jobs:
       packages: write
     steps:
       - name: Download the image artifact from this verified run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: verified-container-image-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/verified-image

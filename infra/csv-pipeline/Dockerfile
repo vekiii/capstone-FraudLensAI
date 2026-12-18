@@ -39,7 +39,15 @@ RUN apt-get update \
         passwd=1:4.13.1+dfsg1-0+deb12u1 \
         zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     && apt-get install -y --no-install-recommends libgomp1=12.2.0-14+deb12u1 \
-    && python -m pip install --no-cache-dir --upgrade pip==26.3.1 \
+    && printf '%s\n' \
+        'pip==26.3.1 --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb' \
+        'setuptools==78.1.1 --hash=sha256:c3a9c4211ff4c309edb8b8c4f1cbfa7ae324c4ba9f91ff254e3d305b9fd54561' \
+        > /tmp/runtime-build-tools.txt \
+    && python -m pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: --upgrade -r /tmp/runtime-build-tools.txt \
+    && rm /tmp/runtime-build-tools.txt \
+    && python -m pip uninstall -y setuptools \
+    && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/lib/python3.14/ensurepip /usr/local/bin/pip* \
+    && python -c "import importlib.util; assert importlib.util.find_spec('pip') is None; assert importlib.util.find_spec('setuptools') is None" \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 fraudlens \
     && useradd --uid 10001 --gid 10001 --no-create-home fraudlens \

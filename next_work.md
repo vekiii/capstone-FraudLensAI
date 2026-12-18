@@ -1,3 +1,36 @@
+## Container security remediation — 2026-12-18
+
+Added SHA-pinned Node.js 24 workflow actions, Trivy CycloneDX/JSON report
+generation with failure-path artifact upload, four security workflow regression
+tests, and SHA-256-pinned pip/setuptools build tooling that is removed from the
+final runtime. Updated
+the CVE matrix and created Feature 010 specification, plan, tasks, verification
+guide, and security notes. `pyproject.toml` and `uv.lock` are unchanged.
+
+Verified: security workflow regression tests 4 passed; full backend **1484
+passed, 2 skipped**; synthetic data quality **427 passed**; frontend **376
+passed**, typecheck, production build, strict browser harness TypeScript check,
+Ruff, `uv lock --check`, and `git diff --check` passed. Frontend build has the
+existing chunk-size and ineffective dynamic import warnings. Fixture and
+staging Compose configuration checks passed with their required environment
+inputs. No historical
+evaluation evidence was changed.
+
+The December 17 scan evidence remains 18 findings (17 Debian and one
+SBOM-derived setuptools); it is not a current scan. Docker Desktop's Linux
+engine endpoint is unavailable, so a fresh build/Trivy scan, Trixie digest
+verification, container smoke/browser run, and hosted artifact failure-path
+check remain unrun. Setuptools update is not yet proven effective. The HIGH /
+CRITICAL gate remains blocking; recommendation is **NO-GO**.
+
+Evidence: [container security run](evidence/tasks/container-security-2026-12-18.md),
+[CVE matrix and closeout](docs/cicd/05-container-security.md),
+[Feature 010 tasks](specs/010-container-security/tasks.md).
+
+**One concrete next step:** enable Docker Desktop's Linux engine (or run on a
+Docker-enabled Linux runner), rebuild the fixture image, produce current Trivy
+SBOM/JSON artifacts, and complete the open Feature 010 tasks before deciding GO.
+
 ## Disposable release and rollback exercise - 2026-12-16
 
 Added manually triggered `.github/workflows/staging-release.yml`, limited to

@@ -6,7 +6,7 @@
 - `web/package.json` and `web/package-lock.json` define the frontend dependency set. The CI workflow already uses `npm ci` for installation, but neither CI nor repository configuration ran an npm advisory audit.
 - No repository Gitleaks configuration, secret-scanning workflow, or equivalent local secret scanner was found.
 - The existing workflows declare read-only `contents: read` permissions and use `pull_request` (not `pull_request_target`). The original-model workflow is separately protected by manual dispatch, a `main` ref check, and a dedicated self-hosted environment in `.github/workflows/csv-pipeline-model-release.yml`.
-- Existing CI workflows currently refer to actions by mutable version tags. The new security workflow pins every action it invokes to a full commit SHA and keeps the release workflow and existing CI behavior intact. Pinning the other workflows remains a review item for a dedicated, verified maintenance change.
+- At initial setup, several CI workflows referred to actions by mutable version tags. Feature 010 below records the follow-up migration of all workflow action references to full commit SHAs and Node.js 24-compatible releases.
 
 ## What the new workflow does
 
@@ -52,4 +52,13 @@ An audit only reports known advisories in the selected package ecosystems; it do
 
 ## Validation and manual review
 
-Local validation should include `actionlint`, the two dependency audit commands, and a redacted Gitleaks run. A first hosted run is still needed to verify the pinned scanner image can be pulled, advisory-service connectivity, and the actual current findings. The existing CI workflows still use major-version action tags and should be SHA-pinned in a separate reviewed pass; the protected model-validation workflow was left untouched here.
+Local validation should include `actionlint`, the two dependency audit commands, and a redacted Gitleaks run. A first hosted run is still needed to verify the pinned scanner image can be pulled, advisory-service connectivity, and the actual current findings. The initial action-pin review item below is now addressed; the protected model-validation scope and Gitleaks configuration were not changed.
+
+## Update 2026-12-18: immutable Node.js 24 action pins
+
+All actions in `.github/workflows/` are now pinned to full commit SHAs. Checkout
+v6.0.3, setup-python v6.3.0, setup-node v6.3.0, setup-uv v10.4.2,
+upload-artifact v6.0.0, and download-artifact v7.0.0 were verified against
+official release commits; the selected action metadata declares `node24`. These
+releases require Actions runner 2.327.1 or later. Confirm that minimum on the
+self-hosted original-model runner before dispatching that workflow.
