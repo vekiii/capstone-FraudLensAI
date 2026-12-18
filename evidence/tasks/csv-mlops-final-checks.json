@@ -1,0 +1,12 @@
+{
+  "scope": "final-review metadata and invented aggregate probe; no artifact or dataset read",
+  "npm_root_lock_metadata_matches": true,
+  "sha256": {
+    "pyproject.toml": "771299201c21cc1b8d04df5233d6a9e128d957e1a8622757fb34e0699e8c6cb8",
+    "uv.lock": "d3673491e9c1b0e5080f121486f8379b95426215ce7a52a1e4127c6768a928e1",
+    "web/package.json": "dc23d1dcaa2e1b6b73992a3951b1600ffee0a600fe0f251616eb6503cf4fd209",
+    "web/package-lock.json": "f385bd7caffd10d7d188d262d34191d2e3eb811dfaf63e957bac20e90bf0540a"
+  },
+  "evaluator_output_contains_auto_promoted": true,
+  "aggregate_serializer_probe": "evaluation report contains an unapproved field"
+}

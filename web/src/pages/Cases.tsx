@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getCase, getCases } from "../api";
 import type { CaseDetail, CaseDetailResponse, CaseListResponse } from "../contracts";
+import { ModelFindings, RagExplanation, RelatedAlerts, type InsightKnowledgeClient } from "../cases/CaseInsights";
+import { knowledgeClient } from "../investigation/api";
 import { InvestigationPanel } from "./InvestigationPanel";
 import { LocalContributions } from "./LocalContributions";
 interface CaseClient {
@@ -94,10 +96,11 @@ function DatasetDetail({ detail }: { detail: Extract<CaseDetailResponse, { contr
   </>;
 }
 
-export function CasesPage({ client = defaultClient, dataset = import.meta.env.VITE_APP_MODE === "dataset", initialCase }: {
+export function CasesPage({ client = defaultClient, dataset = import.meta.env.VITE_APP_MODE === "dataset", initialCase, knowledge = knowledgeClient }: {
   client?: CaseClient;
   dataset?: boolean;
   initialCase?: string;
+  knowledge?: InsightKnowledgeClient;
 }) {
   const [listing, setListing] = useState<CaseListResponse>();
   const [state, setState] = useState<ViewState>({ kind: "loading-list" });
@@ -201,9 +204,15 @@ export function CasesPage({ client = defaultClient, dataset = import.meta.env.VI
           onClick={() => setState({ kind: "list" })}>← Nazad na listu</button>}
         {state.kind === "detail" && ("contract_version" in state.detail
           ? <><DatasetDetail detail={state.detail} />
+            <ModelFindings key={`mf-${state.detail.case_id}`} detail={state.detail} />
+            <RelatedAlerts key={`ra-${state.detail.case_id}`} detail={state.detail} listing={listing} client={client} />
+            <RagExplanation key={`rag-${state.detail.case_id}`} detail={state.detail} knowledge={knowledge} />
             {state.detail.risk_assessment.score_source === 'model' && <LocalContributions detail={state.detail} />}
             <InvestigationPanel key={state.detail.case_id} caseId={state.detail.case_id} dataset /></> : <>
             <FixtureDetail detail={state.detail} />
+            <ModelFindings key={`mf-${state.detail.case_id}`} detail={state.detail} />
+            <RelatedAlerts key={`ra-${state.detail.case_id}`} detail={state.detail} listing={listing} client={client} />
+            <RagExplanation key={`rag-${state.detail.case_id}`} detail={state.detail} knowledge={knowledge} />
             <InvestigationPanel key={state.detail.case_id} caseId={state.detail.case_id} />
           </>)}
         {state.kind === "stale" && <><p role="alert">Izabrani pregled više nije aktivan.</p>

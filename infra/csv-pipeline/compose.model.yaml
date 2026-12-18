@@ -1,0 +1,19 @@
+# Optional operator-selected read-only mount. Does not register, activate or
+# load a model, alter APP_MODE, grant label access or mount any other directory.
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ${CSV_PIPELINE_MODEL_ROOT:?Supply a custodian-approved original bundle root}
+        target: /opt/fraudlens-models
+        read_only: true
+        bind:
+          create_host_path: false
+  worker:
+    volumes:
+      - type: bind
+        source: ${CSV_PIPELINE_MODEL_ROOT:?Supply a custodian-approved original bundle root}
+        target: /opt/fraudlens-models
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,89 @@
+{
+  "scope": "single workstation fixture delivery/recovery; not peer/model/calibration verification",
+  "commit_base": "cbbd043812d705ab6ff4d3fd7db68ae10cfa7ca8",
+  "candidate_image_id": "sha256:b7649ade5b1f1605222ba8b7ba32d89d4961917b415c11987c6b5993bf17935e",
+  "prior_image_id": "sha256:640f105de3998d4f83ff3e32d3a801ebb340b0206d968b448d4bef76f7427523",
+  "project": "csv-t054-t056",
+  "volume": "csv-t054-t056_pipeline-state",
+  "migration_sha256": {
+    "V001__ingestion.sql": "d03a3022cdca6937e5d29fd844a3a8a62418e4d65dff5eafbaaea15b5e575609",
+    "V002__features_predictions.sql": "e10930f3fad047a8c899d4fb0bcd6bfe60c6461b421fc08d63ef7ce4ab6ac0d6",
+    "V002__retry_idempotency.sql": "f119c77a3cb1fba00c23cc2965290be169481285ddd29e16a375d38077db9080",
+    "V003__artifact_lineage.sql": "e21b1fddca3ae465a32fbfa310518d6108d83e90023878dd9d06800c13c29e79",
+    "V003__model_registry_predictions.sql": "96b0f09872eceac03c26aee9a727ad0aa289ab5f401211ca64eddc679bb4baea",
+    "V004__evaluation.sql": "ca1553163506b126e9782d2adcb3a8dd0b7610aefa657effa373bc3442772f06",
+    "V005__calibration_releases.sql": "fa44c699264ca0f866d415a50c0a7a1cd75cc2719f93077361c1216ec76c0342",
+    "V005__monitoring.sql": "054c417cd96b8af7f511a4ae780c0522ab7e29dafe2378d389dbcf6cb049d355",
+    "V006__monitoring_execution.sql": "cde5470dad205dfa0d8b03f8796d05e7545bfbf1a4d1e53b356ed50344db1c66"
+  },
+  "applied_migrations": [
+    "V001__ingestion.sql",
+    "V002__features_predictions.sql",
+    "V002__retry_idempotency.sql",
+    "V003__artifact_lineage.sql",
+    "V003__model_registry_predictions.sql",
+    "V004__evaluation.sql",
+    "V005__calibration_releases.sql",
+    "V005__monitoring.sql",
+    "V006__monitoring_execution.sql"
+  ],
+  "locks": {
+    "uv.lock": "d3673491e9c1b0e5080f121486f8379b95426215ce7a52a1e4127c6768a928e1",
+    "web/package-lock.json": "f385bd7caffd10d7d188d262d34191d2e3eb811dfaf63e957bac20e90bf0540a"
+  },
+  "release": {
+    "releases": [],
+    "active_csv_release_id": null,
+    "model_ready": false,
+    "integrity_status": "no_active_release",
+    "reason": "NO_ACTIVE_RELEASE"
+  },
+  "backup_sha256": {
+    "worker-heartbeat.json": "bb545045c7b0fd96924db5966ace015e231b78f82dc85cabe6b722fbe5c4bb0c",
+    "db/pipeline.sqlite": "7492c25fdb8e2bcaddf9379ef5b069c7d3a56868790181b7d1ee660353d3e11f",
+    "blobs/sha256/0c/0cca9c27586292141b3fa200b0d7080a7c1350273013840c711d0bb37ee800b1": "0cca9c27586292141b3fa200b0d7080a7c1350273013840c711d0bb37ee800b1",
+    "blobs/sha256/86/865ab41c6c9c4e9bb5d13d40240ce815b9cf02c2d0308d36d3c2739035cc42ad": "865ab41c6c9c4e9bb5d13d40240ce815b9cf02c2d0308d36d3c2739035cc42ad",
+    "blobs/sha256/ae/ae686b925aaf5eea3b869aa8835c696465ef7485262148067cf0cf658444ce40": "ae686b925aaf5eea3b869aa8835c696465ef7485262148067cf0cf658444ce40"
+  },
+  "preserved_history": {
+    "database_history": "001e3aab0ac090d182b3465ca748cb0b9a1441a760e0aa5d4ac893601443f6ef",
+    "blobs": {
+      "blobs/sha256/0c/0cca9c27586292141b3fa200b0d7080a7c1350273013840c711d0bb37ee800b1": "0cca9c27586292141b3fa200b0d7080a7c1350273013840c711d0bb37ee800b1",
+      "blobs/sha256/86/865ab41c6c9c4e9bb5d13d40240ce815b9cf02c2d0308d36d3c2739035cc42ad": "865ab41c6c9c4e9bb5d13d40240ce815b9cf02c2d0308d36d3c2739035cc42ad",
+      "blobs/sha256/ae/ae686b925aaf5eea3b869aa8835c696465ef7485262148067cf0cf658444ce40": "ae686b925aaf5eea3b869aa8835c696465ef7485262148067cf0cf658444ce40"
+    }
+  },
+  "quality": {
+    "dataset_id": "a0199002-56cc-4aed-be2c-bd9b0dd64b4b",
+    "empty": false,
+    "counts": {
+      "source_count": 4,
+      "accepted_count": 1,
+      "rejected_count": 2,
+      "duplicate_count": 1
+    },
+    "reason_counts": {
+      "DUPLICATE_IDENTICAL": 1,
+      "EVENT_ID_CONFLICT": 1,
+      "INVALID_AMOUNT_PAID": 1
+    },
+    "quality_digest": "643357bba8bce229d0288d4977ba0be98e300b889e6f3b05e576092caed3d688"
+  },
+  "clean": {
+    "dataset_id": "e3a4b380-eb11-476d-9444-81cf4a4102c1",
+    "empty": false,
+    "counts": {
+      "source_count": 3,
+      "accepted_count": 3,
+      "rejected_count": 0,
+      "duplicate_count": 0
+    },
+    "reason_counts": {},
+    "quality_digest": "6a717b5e4b485dcef0c8385cb0f495a2669d8a7de122e667add28b017b850d18"
+  },
+  "queued_worker_recovery": true,
+  "rollback_and_reactivation_preserve_reports": true,
+  "both_images_healthy": true,
+  "data_deleted": false,
+  "remote_published": false
+}

@@ -1,5 +1,19 @@
-import { Link } from 'react-router-dom';
+import { SectionTitle, Eyebrow, NotMeasured } from "../components/Atoms";
+import { useShowcaseData } from "../site-data";
+import { QualityPanel } from "../csv-pipeline/QualityPanel";
+import { PredictionPanel } from "../csv-pipeline/PredictionPanel";
+import { LineagePanel } from "../csv-pipeline/LineagePanel";
+import { CalibrationPanel } from "../csv-pipeline/CalibrationPanel";
+import { MonitoringPanel } from "../csv-pipeline/MonitoringPanel";
+import { useState } from "react";
 import { modelEvidence as evidence, modelFeatures } from '../model-evidence';
+
+const datasetFacts = [
+  ["Source", "Synthetic IBM-derived transaction data"],
+  ["Use", "Educational investigation and triage prototype"],
+  ["Calibration", "Synthetic data; no real-world calibration claim"],
+  ["Labels", "Evaluation-only; excluded from feature and retrieval inputs"],
+];
 
 const integer = (value: number) => new Intl.NumberFormat('en-US').format(value);
 const percent = (value: number, digits = 2) => `${(value * 100).toFixed(digits)}%`;
@@ -34,17 +48,17 @@ function MetricComparison() {
   </div>;
 }
 
-export function DataPage() {
+function ModelEvidence() {
   return <div className="model-evidence-page" lang="en">
     <header className="model-page-hero"><p className="eyebrow">DATA / METHOD / FROZEN MODEL</p>
-      <h1>Data &amp; model</h1><p>How the synthetic AML dataset was prepared, how the local model was selected, and what the authorized evaluation measured.</p>
-      <Link className="evidence-link" to="/eda">Explore dataset aggregates →</Link>
+      <h2>Data &amp; model</h2><p>How the synthetic AML dataset was prepared, how the local model was selected, and what the authorized evaluation measured.</p>
+      <a className="evidence-link" href="/eda">Explore dataset aggregates →</a>
     </header>
 
     <section className="model-section" aria-labelledby="research-title"><span className="eyebrow">01 / SOURCE</span><h2 id="research-title">A specific synthetic source</h2>
       <p>IBM Transactions for Anti-Money Laundering, HI-Small transaction CSV. The target is IBM’s simulated “Is Laundering” label. It is neither a verified crime nor a payment fraud finding. This local copy was selected for a reproducible educational AML triage study.</p>
       <div className="evidence-callout"><strong>Source identity</strong><code>{evidence.sourceSha}</code><span>SHA-256 of the exact local CSV. Upstream Kaggle revision, acquisition date, and publisher timezone are unknown.</span></div>
-      <p>Source timestamps have minute precision and no offset; the project interprets them as UTC. The completed source contains 5,078,345 accepted rows and zero rejected rows. <Link to="/eda">Dataset overview</Link> shows its configured, label-free aggregate summary.</p>
+      <p>Source timestamps have minute precision and no offset; the project interprets them as UTC. The completed source contains 5,078,345 accepted rows and zero rejected rows. <a href="/eda">Dataset overview</a> shows its configured, label-free aggregate summary.</p>
     </section>
 
     <section className="model-section" aria-labelledby="pipeline-title"><span className="eyebrow">02 / PREPARATION</span><h2 id="pipeline-title">From transaction to model input</h2>
@@ -81,7 +95,25 @@ export function DataPage() {
     <section className="model-section model-limits" aria-labelledby="limits-title"><span className="eyebrow">06 / INTERPRETATION</span><h2 id="limits-title">Limits and human authority</h2>
       <p>A score is a model output for a synthetic transaction, not a calibrated probability, legal finding, or decision to intervene. Brier score is a diagnostic; calibration has not been established. The validation partition was reused in model selection and diagnosis, and the test covers part of one UTC day. The source is synthetic and its original release and timezone remain unresolved.</p>
       <p>Human analysts make final case dispositions. RAG investigation is a separate advisory workflow; it was not part of LightGBM training or scoring.</p>
-      <Link className="evidence-link" to="/eda">Inspect the dataset overview →</Link>
+      <a className="evidence-link" href="/eda">Inspect the dataset overview →</a>
     </section>
   </div>;
+}
+
+export function DataPage() {
+  const data = useShowcaseData();
+  const [dataset, setDataset] = useState<{ id: string; rejectedCount: number } | null>(null);
+  const [predictionRunId, setPredictionRunId] = useState<string | null>(null);
+  const [preparationRunId, setPreparationRunId] = useState<string | null>(null);
+  return <>
+    <section className="page-hero data-page-hero"><Eyebrow>DATA WORKSPACE / SYNTHETIC TRANSACTIONS</Eyebrow><h1>Understand the data before the score.</h1><p>Load a dataset, review row quality, explore prepared records over time and inspect the limits of the available model evidence.</p><nav className="data-workspace-nav" aria-label="Data workspace sections"><a href="#csv-quality-title">Dataset quality</a><a href="#csv-prediction-title">Time and preparation</a><a href="#csv-lineage-title">Lineage</a><a href="#csv-monitoring-title">Monitoring</a><a href="#research-title">Frozen model evidence</a></nav></section>
+    <QualityPanel onDatasetReady={(id, rejectedCount) => setDataset({ id, rejectedCount })} />
+    <PredictionPanel datasetId={dataset?.id ?? null} qualityRejectedCount={dataset?.rejectedCount ?? 0} onPredictionRunIdChange={setPredictionRunId} onPreparationRunIdChange={setPreparationRunId} />
+    <LineagePanel predictionRunId={predictionRunId} />
+    <CalibrationPanel />
+    <MonitoringPanel runId={preparationRunId} predictionRunId={predictionRunId} />
+    <section className="section-block"><SectionTitle index="01">Dataset notes</SectionTitle><div className="facts-table">{datasetFacts.map(([k, v]) => <div className="fact-row" key={k}><span>{k}</span><p>{v}</p></div>)}</div><p className="caption">Uploaded datasets have their own quality reports. The frozen research aggregates below apply only to the approved historical snapshot.</p></section>
+    <section className="section-block dark-section"><Eyebrow>02 / EXPLORATORY ANALYSIS</Eyebrow><h2>Describe before you decide.</h2><div className="metric-grid compact">{["Class balance", "Amount distribution", "Hourly pattern", "Currency mix"].map((label) => <div className="metric" key={label}><span>{label}</span><strong><NotMeasured>{data?.eda.label ?? "Loading EDA source…"}</NotMeasured></strong><small>Source: {data?.eda.source_version ?? "—"}</small></div>)}</div><p className="disclaimer">Accuracy alone is not an appropriate summary for rare events.</p></section>
+    <ModelEvidence />
+  </>;
 }

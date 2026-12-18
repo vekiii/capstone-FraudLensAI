@@ -1,0 +1,5 @@
+event_id,timestamp,sender_bank,sender_account,receiver_bank,receiver_account,amount_received,receiving_currency,amount_paid,payment_currency,payment_format
+mix-001,2024-01-01T00:00:00Z,BANK-A,ACCT-A,BANK-B,ACCT-B,10.00,USD,10.00,USD,TRANSFER
+mix-002,2024-01-01T01:00:00Z,BANK-A,ACCT-C,BANK-B,ACCT-D,5.00,USD,not-a-number,USD,TRANSFER
+mix-001,2024-01-01T00:00:00Z,BANK-A,ACCT-A,BANK-B,ACCT-B,10.00,USD,10.00,USD,TRANSFER
+mix-001,2024-01-01T00:00:00Z,BANK-A,ACCT-A,BANK-B,ACCT-B,10.00,USD,11.00,USD,TRANSFER

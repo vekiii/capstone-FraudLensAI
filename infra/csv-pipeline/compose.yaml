@@ -1,0 +1,65 @@
+name: fraudlens-csv
+
+x-runtime: &runtime
+  image: ${CSV_PIPELINE_IMAGE:-fraudlens-csv-pipeline:local}
+  pull_policy: never
+  user: "10001:10001"
+  read_only: true
+  init: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  cpus: 1.0
+  mem_limit: 1g
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  volumes:
+    - pipeline-state:/var/lib/fraudlens
+  environment: &environment
+    APP_MODE: fixture
+    CSV_PIPELINE_ENABLED: "true"
+    CSV_PIPELINE_DATABASE: /var/lib/fraudlens/db/pipeline.sqlite
+    CSV_PIPELINE_STORAGE_ROOT: /var/lib/fraudlens/blobs
+    CSV_PIPELINE_ALLOWED_ORIGINS: http://127.0.0.1:${CSV_PIPELINE_PORT:-8000}
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  app:
+    <<: *runtime
+    build:
+      context: ../..
+      dockerfile: infra/csv-pipeline/Dockerfile
+    ports:
+      - "127.0.0.1:${CSV_PIPELINE_PORT:-8000}:8000"
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, python, -m, fraudlens.csv_pipeline.health, app]
+      interval: 10s
+      timeout: 8s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *runtime
+    command: [python, -m, fraudlens.csv_pipeline.cli, worker, --poll-seconds, "1"]
+    environment:
+      <<: *environment
+      CSV_PIPELINE_WORKER_HEARTBEAT: /var/lib/fraudlens/worker-heartbeat.json
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -m, fraudlens.csv_pipeline.health, worker]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 15s
+
+volumes:
+  pipeline-state:

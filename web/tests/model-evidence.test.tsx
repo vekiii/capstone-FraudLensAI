@@ -29,6 +29,10 @@ describe('frozen model presentation', () => {
     const names = [...order.matchAll(/'([^']+)'/g)].map(match => match[1]);
     expect(modelFeatures.map(([name]) => name)).toEqual(names);
     const html = renderToStaticMarkup(<MemoryRouter><DataPage /></MemoryRouter>);
+    expect(html).toContain('Dataset quality');
+    expect(html).toContain('Time and preparation');
+    expect(html).toContain('Lineage');
+    expect(html).toContain('Monitoring');
     expect(html).toContain('Frozen unweighted LightGBM');
     expect(html).toContain('1,884,981');
     expect(html).toContain('0.2489517623052024');

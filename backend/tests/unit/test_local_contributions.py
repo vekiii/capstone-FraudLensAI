@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from fraudlens.data.features import FEATURE_ORDER
 from fraudlens.scoring.local_contributions import compute_local_contributions, stable_binary_score
 from fraudlens.scoring.model_scorer import FeatureStore, ModelScorer, ModelUnavailable
 
@@ -23,6 +24,7 @@ def frozen():
 
 def test_reconstruction_and_unchanged_score(frozen):
     scorer, transaction = frozen
+    assert tuple(transaction.features) == FEATURE_ORDER
     before = scorer.score(transaction)
     result = compute_local_contributions(scorer, transaction)
     after = scorer.score(transaction)

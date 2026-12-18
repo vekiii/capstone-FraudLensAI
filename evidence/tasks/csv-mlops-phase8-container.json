@@ -1,0 +1,35 @@
+{
+  "scope": "live HTTP and isolated containers, not browser/actual model",
+  "checkout_commit": "78768e6b21e0a4a599c57904827bd68d45ef6090",
+  "checkout_dirty": true,
+  "image_revision_label": "78768e6",
+  "lock_sha256": {
+    "uv.lock": "d3673491e9c1b0e5080f121486f8379b95426215ce7a52a1e4127c6768a928e1",
+    "web/package-lock.json": "f385bd7caffd10d7d188d262d34191d2e3eb811dfaf63e957bac20e90bf0540a"
+  },
+  "project": "csv-verify-phase8",
+  "image_id": "sha256:fa04cc6ee69dce2ae02932abf1d04bb6c7df7d64d7f1ae38e0934cffb33a6310",
+  "volume": "csv-verify-phase8_pipeline-state",
+  "mixed": {
+    "source_count": 4,
+    "accepted_count": 1,
+    "rejected_count": 2,
+    "duplicate_count": 1
+  },
+  "clean": {
+    "source_count": 3,
+    "accepted_count": 3,
+    "rejected_count": 0,
+    "duplicate_count": 0
+  },
+  "worker_stopped_queued": true,
+  "idempotency_preserved": true,
+  "container_recreation_preserved_reports": true,
+  "model_ready": false,
+  "non_root_readonly": true,
+  "both_healthy": true,
+  "limits_bytes": {
+    "app": 536870912,
+    "worker": 1073741824
+  }
+}

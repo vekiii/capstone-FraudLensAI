@@ -2,7 +2,7 @@
 
 FraudLens AI is an educational AML prototype for reviewing suspicious synthetic transactions. An analyst can look up a LightGBM risk score, open the linked case, inspect transaction facts and account history, and run an AI investigation that cites evidence and applicable procedures. The analyst records the final decision and can reopen it with its original evidence. Simulation Lab replays synthetic scenarios and compares prioritization policies.
 
-The score is uncalibrated. The application runs locally and does not execute account actions or file regulatory reports.
+The frozen model's raw score is uncalibrated. Optional calibration is a separate, gated workflow; raw review decisions retain the original threshold. The application runs locally and does not execute account actions or file regulatory reports.
 
 ## Capstone submission
 
@@ -47,17 +47,30 @@ Invoke-RestMethod 'http://127.0.0.1:5173/api/health'
 
 Use the [fixture investigation setup](evidence/tasks/feature-003-web-integration.md#run-the-local-demo) to prepare the local knowledge store and test-provider worker. Open **Cases** to inspect an investigation. Open **Simulation** to run the bundled synthetic scenario. The fixture provider returns scripted responses.
 
+## CSV and coverage workspace
+
+The **Data** page supports synthetic CSV upload, quality review, temporal preparation, persisted predictions, lineage, calibration status and monitoring. The **Coverage** page tracks upload history, document readiness and explicit reporting gaps. The frozen research aggregates on Data describe the approved historical model evaluation; they are not an evaluation of a newly uploaded batch. See the [CSV operations guide](docs/csv-mlops-operations.md), [restricted execution guide](docs/csv-mlops-restricted-execution.md) and [coverage guide](docs/data-coverage-history.md).
+
+For a local fixture CSV run, set `CSV_PIPELINE_ENABLED=true` for both the API and a separate `python -m fraudlens.csv_pipeline.cli worker` process. This requires a configured local store as described in the operations guide. Actual scoring additionally requires the ignored, pinned original model and manifest. Actual calibration requires new authorized, independent data and complete historical exclusions.
+
 ## Run the scored and live demo
 
 Follow the [Windows demo guide](evidence/tasks/capstone-evening-demo-guide.md) for the verified artifact package, hash checks, model-case bridge, contribution sidecar, provider configuration and worker. The guide also records the earlier manual run. For the integrated live configuration, use the [evaluation settings](evidence/tasks/feature-006-integrated-recheck-2026-11-24.md), including the optional report v7 profile. Keep the key and local artifacts outside version control.
 
 ## Checks
 
+Run fixture regression separately from the original artifact lane. The latter requires the ignored verified model files and must not be inferred from fixture success.
+
 ```powershell
 $env:PYTHONUTF8 = '1'
-uv run --locked --python 3.14.10 --group dev --group ml --group investigation pytest backend/tests --basetemp .cache/readme-pytest
+$env:PYTHONPATH = (Join-Path $PWD 'backend/src')
+uv run --locked --python 3.14.10 --group dev --group ml --group investigation pytest backend/tests --import-mode=importlib -o "pythonpath=backend/src backend/tests/csv_pipeline backend/tests/unit backend/tests/integration backend/tests/proposals" --ignore=backend/tests/csv_pipeline/test_actual_model.py --basetemp .cache/readme-fixture-pytest
+uv run --locked --python 3.14.10 --group dev --group ml pytest backend/tests/csv_pipeline/test_actual_model.py --basetemp .cache/readme-model-pytest
 npm.cmd --prefix web test -- --run
+npm.cmd --prefix web run typecheck
 npm.cmd --prefix web run build
+uv run --locked ruff check backend
+uv run --locked python infra/csv-pipeline/audit.py
 git diff --check
 ```
 

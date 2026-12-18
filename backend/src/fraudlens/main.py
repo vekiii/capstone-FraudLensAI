@@ -1,10 +1,11 @@
 """Local case API and opt-in read-only model assessment."""
 import logging
+import os
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
 from fraudlens.cases import CaseNotFoundError, CaseScoringError, CaseService, FixtureLoadError
@@ -37,6 +38,7 @@ from fraudlens.scoring.model_scorer import (
     ModelUnavailable,
     valid_canonical_id,
 )
+from fraudlens.security import SecurityMiddleware, SlidingWindowRateLimiter
 from fraudlens.settings import Settings, load_settings
 from fraudlens.simulation.api import router as simulation_router
 from fraudlens.training.results import ResultsNotAuthorized, ResultsService, ResultsUnavailable
@@ -89,8 +91,38 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
                model_scorer: ModelScorer | None = None,
                feature_store: FeatureStore | None = None,
                results_service: ResultsService | None = None,
-               eda_service: EdaService | None = None) -> FastAPI:
-    app = FastAPI(title='FraudLens AI')
+               eda_service: EdaService | None = None,
+               csv_pipeline_settings=None,
+               rate_limiter: SlidingWindowRateLimiter | None = None) -> FastAPI:
+    enable_docs = os.environ.get('FRAUDLENS_ENABLE_API_DOCS', '').strip().lower() in {'1', 'true'}
+    app = FastAPI(
+        title='FraudLens AI',
+        docs_url='/docs' if enable_docs else None,
+        redoc_url='/redoc' if enable_docs else None,
+        openapi_url='/openapi.json' if enable_docs else None,
+    )
+    limiter = rate_limiter or SlidingWindowRateLimiter.from_env()
+    app.state.rate_limiter = limiter
+    app.add_middleware(SecurityMiddleware, rate_limiter=limiter)
+    from fraudlens.csv_pipeline.packaging import configured_frontend, frontend_response
+
+    frontend = configured_frontend()
+    from fraudlens.csv_pipeline.api import router as csv_pipeline_router
+    from fraudlens.csv_pipeline.blobs import BlobStore
+    from fraudlens.csv_pipeline.repository import CsvPipelineRepository
+    from fraudlens.csv_pipeline.settings import load_settings as load_pipeline_settings
+
+    pipeline_config = csv_pipeline_settings or load_pipeline_settings()
+    app.state.csv_pipeline_settings = pipeline_config
+    app.state.csv_pipeline_repository = None
+    if pipeline_config.enabled:
+        blob_store = BlobStore(pipeline_config.storage_root)
+        repository = CsvPipelineRepository(pipeline_config.database_path, blob_store)
+        repository.initialize()
+        app.state.csv_pipeline_repository = repository
+    app.include_router(csv_pipeline_router)
+    from fraudlens.coverage.api import router as coverage_router
+    app.include_router(coverage_router)
     from fraudlens.bridge_api import router as model_case_router
     app.include_router(model_case_router)
     app.include_router(knowledge_router)
@@ -127,6 +159,10 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        if _request.url.path.startswith('/api/csv-pipeline/'):
+            return JSONResponse(status_code=422, content={
+                'error': {'code': 'invalid_request', 'message': 'Request is invalid.', 'retryable': False},
+            })
         return _error_response(422)
 
     @app.exception_handler(ResponseValidationError)
@@ -135,13 +171,24 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
         return _error_response(500)
 
     @app.exception_handler(HTTPException)
-    async def http_error(_request: Request, exc: HTTPException) -> JSONResponse:
+    async def http_error(_request: Request, exc: HTTPException) -> Response:
+        if exc.status_code == 404:
+            ui_response = await frontend_response(_request, frontend)
+            if ui_response is not None:
+                return ui_response
         if exc.status_code >= 500:
             logger.error('HTTP server error (%s)', exc.status_code)
         # Retain the framework's method-negotiation behavior, not debug headers.
         headers = None
         if exc.status_code == 405 and exc.headers and 'Allow' in exc.headers:
             headers = {'Allow': exc.headers['Allow']}
+        if _request.url.path.startswith('/api/csv-pipeline/'):
+            status = exc.status_code
+            return JSONResponse(status_code=status, headers=headers, content={
+                'error': {'code': 'not_found' if status == 404 else 'invalid_request',
+                          'message': 'CSV pipeline resource was not found.' if status == 404 else 'Request is invalid.',
+                          'retryable': status >= 500},
+            })
         return _error_response(exc.status_code, headers=headers)
 
     @app.exception_handler(Exception)
@@ -151,6 +198,11 @@ def create_app(settings: Settings | None = None, scorer: Scorer | None = None,
         logger.error('Unhandled application failure (%s)', type(exc).__name__)
         if request.url.path.startswith(('/api/investigation/', '/api/knowledge/')):
             return investigation_error(500, 'internal_error')
+        if request.url.path.startswith('/api/csv-pipeline/'):
+            return JSONResponse(status_code=503, content={
+                'error': {'code': 'pipeline_unavailable', 'message': 'CSV pipeline is unavailable.',
+                          'retryable': True},
+            })
         return _error_response(500)
 
     @app.get('/api/health', response_model=Health | ModelHealth,

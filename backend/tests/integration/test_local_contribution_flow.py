@@ -18,6 +18,8 @@ from fraudlens.scoring.model_scorer import FeatureStore, ModelScorer
 from fraudlens.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[3]
+ARTIFACT_ROOT = ROOT / 'data/eval/ibm-day-lightgbm-unweighted-freeze-001/artifacts'
+FEATURE_ROOT = ROOT / 'data/processed/t219-ibm-day-60-20-20-v1'
 BRIDGE_ROOT = ROOT / 'data/processed/model-case-bridge-v1'
 BRIDGE_SHA = '16760ba36a2b36e6f144730c7afae7c855e34b2897166920bc6d185fcf9d2004'
 SIDE_ROOT = ROOT / 'data/processed/local-contributions-v1/sidecars.json'
@@ -30,8 +32,12 @@ IDS = [
 
 @pytest.fixture(scope='module')
 def model_inputs():
-    return (ModelScorer(ROOT / 'data/eval/ibm-day-lightgbm-unweighted-freeze-001/artifacts'),
-            FeatureStore(ROOT / 'data/processed/t219-ibm-day-60-20-20-v1'))
+    # These verified inputs are intentionally ignored and are not available in
+    # fixture-only CI. Skip only when the inputs are absent; present but invalid
+    # artifacts must still fail closed in ModelScorer/FeatureStore.
+    if not ARTIFACT_ROOT.is_dir() or not FEATURE_ROOT.is_dir():
+        pytest.skip('ignored frozen model or feature inputs absent')
+    return ModelScorer(ARTIFACT_ROOT), FeatureStore(FEATURE_ROOT)
 
 
 @pytest.mark.parametrize('canonical', IDS)
@@ -104,6 +110,8 @@ def test_new_attempt_and_saved_report(canonical, enabled, tmp_path, knowledge_fa
 
 
 def test_wrong_pin_is_invalid_but_keeps_score_and_investigation(tmp_path, knowledge_factory, monkeypatch):
+    if not SIDE_ROOT.exists() or not (BRIDGE_ROOT / 'manifest.json').exists():
+        pytest.skip('ignored verified bridge/sidecar absent')
     bridge = BridgeReader(BRIDGE_ROOT, BRIDGE_SHA)
     binding = bridge.binding(IDS[0])
     context = bridge.resolve(binding['case_id'], binding['snapshot_ref'])
@@ -133,6 +141,8 @@ def test_wrong_pin_is_invalid_but_keeps_score_and_investigation(tmp_path, knowle
 
 
 def test_retry_reuses_only_same_verified_sidecar(tmp_path, knowledge_factory):
+    if not SIDE_ROOT.exists() or not (BRIDGE_ROOT / 'manifest.json').exists():
+        pytest.skip('ignored verified bridge/sidecar absent')
     bridge = BridgeReader(BRIDGE_ROOT, BRIDGE_SHA)
     binding = bridge.binding(IDS[0])
     context = bridge.resolve(binding['case_id'], binding['snapshot_ref'])

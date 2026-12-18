@@ -2,8 +2,9 @@
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from fraudlens.investigation.models import ROOT, canonical, digest, validate
 from fraudlens.investigation.store import InvestigationRepository
@@ -113,14 +114,47 @@ class KnowledgeStore:
             db.execute('CREATE TABLE IF NOT EXISTS documents(corpus_version TEXT REFERENCES corpus_versions,doc_id TEXT,content TEXT NOT NULL,PRIMARY KEY(corpus_version,doc_id))')
             db.execute('CREATE TABLE IF NOT EXISTS passages(passage_id TEXT PRIMARY KEY,corpus_version TEXT REFERENCES corpus_versions,content TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS retrieval_configs(retrieval_version TEXT PRIMARY KEY,content TEXT NOT NULL)')
-            for table in ('corpus_versions', 'documents', 'passages', 'retrieval_configs'):
+            db.execute('CREATE TABLE IF NOT EXISTS coverage_publications('
+                       'corpus_version TEXT PRIMARY KEY REFERENCES corpus_versions,'
+                       'received_at TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS coverage_document_receipts('
+                       'corpus_version TEXT REFERENCES corpus_versions,doc_id TEXT,'
+                       'filename TEXT NOT NULL,size_bytes INTEGER NOT NULL,'
+                       'PRIMARY KEY(corpus_version,doc_id))')
+            db.execute('CREATE TABLE IF NOT EXISTS coverage_ingestion_failures('
+                       'id TEXT PRIMARY KEY,filename TEXT,received_at TEXT NOT NULL)')
+            for table in ('corpus_versions', 'documents', 'passages', 'retrieval_configs',
+                          'coverage_publications', 'coverage_document_receipts',
+                          'coverage_ingestion_failures'):
                 for action in ('UPDATE', 'DELETE'):
                     db.execute(f'CREATE TRIGGER IF NOT EXISTS immutable_{table}_{action} BEFORE {action} ON {table} '
                                "BEGIN SELECT RAISE(ABORT, 'Immutable knowledge'); END")
 
     def publish(self, manifest_path):
-        corpus = stage(manifest_path)
+        received = datetime.now(UTC).isoformat().replace('+00:00', 'Z')
+        try:
+            corpus = stage(manifest_path)
+        except (ValueError, OSError):
+            # Record a rejected publication attempt, never unreviewed document
+            # contents, local paths or exception details. This is not an upload
+            # receipt for any individual document in the rejected manifest.
+            from fraudlens.coverage.models import safe_label
+            try:
+                filename = safe_label(Path(manifest_path).name, 180)
+            except (ValueError, TypeError):
+                filename = None
+            with self.repository.transaction() as db:
+                db.execute('INSERT INTO coverage_ingestion_failures VALUES (?,?,?)',
+                           (str(uuid4()), filename, received))
+            raise
         version = corpus['corpus_version']
+        # stage has verified these paths and hashes; receipt captures current input
+        # names/sizes only. Never backfill older corpus publications.
+        manifest = Path(manifest_path).resolve()
+        entries = json.loads(normalized(manifest.read_bytes()))['documents']
+        receipt_metadata = [(entry['metadata']['doc_id'], Path(entry['path']).name,
+                             (manifest.parent / 'documents' / entry['path']).stat().st_size)
+                            for entry in entries]
         with self.repository.transaction() as db:
             existing = db.execute('SELECT content FROM corpus_versions WHERE corpus_version=?', (version,)).fetchone()
             if existing:
@@ -128,6 +162,10 @@ class KnowledgeStore:
                     raise ValueError('Corpus identity conflict')
                 return version
             db.execute('INSERT INTO corpus_versions VALUES (?,?)', (version, canonical(corpus).decode()))
+            db.execute('INSERT INTO coverage_publications VALUES (?,?)',
+                       (version, datetime.now(UTC).isoformat().replace('+00:00', 'Z')))
+            db.executemany('INSERT INTO coverage_document_receipts VALUES (?,?,?,?)',
+                           [(version, *entry) for entry in receipt_metadata])
             for document in corpus['documents']:
                 db.execute('INSERT INTO documents VALUES (?,?,?)',
                            (version, document['doc_id'], canonical(document).decode()))

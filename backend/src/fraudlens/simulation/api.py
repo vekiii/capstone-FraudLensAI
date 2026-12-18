@@ -1,14 +1,25 @@
 """Read-only comparison; private outcomes joined only after label-free selection."""
 
+import logging
 from fractions import Fraction
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
+from fraudlens.security import (
+    InvalidMediaTypeError,
+    PayloadTooLargeError,
+    read_bounded_json,
+    require_json_content_type,
+    validate_local_host,
+    validate_mutation_origin,
+)
 from fraudlens.simulation.models import CatalogResponse, Comparison, Recipe, instant
 from fraudlens.simulation.replay import replay
 from fraudlens.simulation.scenarios import Catalog
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/simulation")
 
 
@@ -23,14 +34,29 @@ def get_catalog(request):
 
 @router.get("/scenarios", response_model=CatalogResponse)
 def scenarios(request: Request):
+    if not validate_local_host(request):
+        return error(403, "forbidden_scope", "Request outside the local application scope.")
     try:
         return CatalogResponse(contract_version=1, items=get_catalog(request).metadata())
-    except Exception:
+    except Exception as exc:
+        logger.error("Simulation scenarios failed (%s)", type(exc).__name__)
         return error(500, "internal_error", "Internal server error.")
 
 
 @router.post("/comparisons", response_model=Comparison)
-def comparisons(body: Recipe, request: Request):
+async def comparisons(request: Request):
+    if not validate_local_host(request) or not validate_mutation_origin(request):
+        return error(403, "forbidden_scope", "Request outside the local application scope.")
+    try:
+        require_json_content_type(request)
+        raw = await read_bounded_json(request, 16_384)
+        body = Recipe.model_validate(raw)
+    except InvalidMediaTypeError:
+        return error(415, "invalid_request", "Invalid request.")
+    except PayloadTooLargeError:
+        return error(413, "invalid_request", "Invalid request.")
+    except (ValueError, ValidationError):
+        return error(422, "invalid_request", "Invalid request.")
     try:
         catalog = get_catalog(request)
         ref = body.scenario
@@ -80,5 +106,6 @@ def comparisons(body: Recipe, request: Request):
             admitted_alerts=admitted,
             strategies=results,
         )
-    except Exception:
+    except Exception as exc:
+        logger.error("Simulation comparison failed (%s)", type(exc).__name__)
         return error(500, "internal_error", "Internal server error.")

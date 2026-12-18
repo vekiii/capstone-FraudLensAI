@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from fraudlens.investigation.knowledge import KnowledgeStore, KnowledgeUnavailable
 from fraudlens.investigation.models import validate
 from fraudlens.investigation.settings import load_settings
+from fraudlens.investigation.tools import is_unsafe_query
 
 router = APIRouter()
 
@@ -50,6 +51,8 @@ async def operation(request, kind):
                     raise ValueError('Closed input required')
                 if kind == 'search':
                     body['query'] = validate('SearchArguments', {'query': body.get('query')})['query']
+                    if is_unsafe_query(body['query']):
+                        raise ValueError('Unsafe semantic query')
                     if body.get('corpus') is not None:
                         if not isinstance(body['corpus'], str) or not body['corpus'].startswith('corpus_'):
                             raise ValueError('Invalid corpus')

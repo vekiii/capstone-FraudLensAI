@@ -437,12 +437,18 @@ export function mountSimulation(root: HTMLElement, client: SimulationClient = de
     });
   }
 
+  const MAX_RECIPE_BYTES = 64 * 1024;
+
   async function reopenRecipe() {
     if (disposed || recipeFile.disabled) return;
     const file = recipeFile.files?.[0];
     if (!file) return;
     recipeFile.value = '';
     clearComparison();
+    if (file.size === 0 || file.size > MAX_RECIPE_BYTES) {
+      showError('Recept nije ispravan. Izaberite JSON recept za simulaciju (ugovor v1).');
+      return;
+    }
     const token = generation;
     status.textContent = 'Čitanje recepta…';
     let saved: Recipe;
