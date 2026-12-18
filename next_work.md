@@ -1,7 +1,8 @@
 ## PR #13 controlled local integration — 2026-12-18
 
-Fetched `origin/main` (`bee6ff9`) and merged it into `feature/csv-mlops-pipeline`
-without committing. The untouched feature tip (`7df8323`) is preserved at
+Fetched `origin/main` (`bee6ff9`) and merged it into `feature/csv-mlops-pipeline`.
+Local two-parent merge commit `b9baf9679105cfa4cca56488e630e820b32eac8d`
+records the integration. The untouched feature tip (`7df8323`) is preserved at
 `backup/pr13-20261218-7df8323`. Five conflicts were resolved semantically in
 README, this handoff, Cases, Data and site CSS. The integration also repaired
 the proposal-test import path, explicit ignored sidecar skips, verified model
@@ -18,8 +19,9 @@ documented in [verification](evidence/tasks/pr13_verification_report.md), with
 [release assessment](evidence/tasks/pr13_release_readiness.md).
 
 **Merge readiness remains NO GO.** At the contributor's explicit follow-up request,
-the resolved local integration is being recorded in a two-parent merge commit.
-This records the candidate and does not waive its acceptance gates. Isolated Chrome and Edge each closed CDP
+the resolved local integration is recorded in merge commit
+`b9baf9679105cfa4cca56488e630e820b32eac8d`. This records the candidate and does
+not waive its acceptance gates. Isolated Chrome and Edge each closed CDP
 before the first integrated browser check, so desktop/mobile UI, investigation,
 coverage and resource acceptance did not pass on this merge candidate. Docker
 daemon and protected hosted model runner were unavailable; ignored bridge/sidecar
