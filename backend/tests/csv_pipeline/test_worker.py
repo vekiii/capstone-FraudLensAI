@@ -44,6 +44,19 @@ def _commit_then_crash(database_path, storage_root, lease, config_digest, send, 
     os._exit(0)
 
 
+def _commit_then_delay_ack(database_path, storage_root, lease, config_digest, send, memory_limit):
+    from fraudlens.csv_pipeline.ingestion import ingest_and_publish
+
+    blobs = BlobStore(storage_root)
+    repository = CsvPipelineRepository(database_path, blobs)
+    repository.initialize()
+    details = repository.get_job_details(lease.job_id)
+    assert details is not None
+    ingest_and_publish(repository, lease, blobs.read(details['source_digest']), config_digest=config_digest)
+    time.sleep(2)
+    send.send(('succeeded', None))
+
+
 def _allocate_beyond_limit(*args):
     block = bytearray(256 * 1024 * 1024)
     for offset in range(0, len(block), 4096):
@@ -102,6 +115,19 @@ def test_worker_publishes_quality_once_and_leaves_database_authoritative(repo):
     with repo.connection() as connection:
         assert connection.execute('SELECT count(*) FROM datasets').fetchone()[0] == 1
         assert connection.execute("SELECT count(*) FROM jobs WHERE status='succeeded'").fetchone()[0] == 1
+
+
+def test_parent_heartbeat_accepts_matching_child_terminal_commit(repo, monkeypatch):
+    from fraudlens.csv_pipeline import worker as worker_module
+
+    receipt = queued(repo)
+    monkeypatch.setattr(worker_module, 'HEARTBEAT_INTERVAL_SECONDS', 0.05)
+    worker = worker_module.CsvPipelineWorker(
+        repo, config_digest=sha256(b'config').hexdigest(),
+        minimum_free_bytes=1, stage_target=_commit_then_delay_ack,
+    )
+    assert worker.run_once()
+    assert repo.get_job_details(receipt.id)['status'] == 'succeeded'
 
 
 def test_invalid_csv_failure_is_explainable_and_retriable(repo):

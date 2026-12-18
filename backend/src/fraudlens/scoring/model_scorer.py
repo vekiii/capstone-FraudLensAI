@@ -86,6 +86,10 @@ class FeatureStore:
                             raise ModelUnavailable('feature row identity mismatch')
                         if found is not None:
                             raise ModelUnavailable('duplicate transaction identity')
+                        features = item['features']
+                        if not isinstance(features, dict) or set(features) != set(FEATURE_ORDER):
+                            raise ModelUnavailable('feature row schema mismatch')
+                        item['features'] = {name: features[name] for name in FEATURE_ORDER}
                         found = FeatureTransaction(**item)
                 if digest.hexdigest() != self.expected_files[path.stem]:
                     raise ModelUnavailable('feature snapshot changed during lookup')
@@ -116,6 +120,7 @@ class ModelScorer(Scorer[FeatureTransaction, PredictionResult]):
             raise ModelUnavailable('model artifact unavailable or incompatible') from exc
         self.booster = self.predictor.booster
         self.preprocessor = self.predictor.preprocessor
+        self.manifest = self.predictor.manifest
 
     def score(self, transaction: FeatureTransaction) -> PredictionResult:
         from fraudlens.scoring.vector_predictor import VerifiedVectorPredictor

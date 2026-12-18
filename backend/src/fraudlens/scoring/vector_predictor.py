@@ -62,6 +62,7 @@ class VerifiedVectorPredictor:
 
     booster: object
     preprocessor: TrainingPreprocessor
+    manifest: Mapping[str, object] | None = None
 
     @classmethod
     def load(
@@ -93,7 +94,7 @@ class VerifiedVectorPredictor:
             if booster.num_feature() != _MODEL_FEATURES:
                 raise ArtifactError("selected model matrix width mismatch")
             preprocessor = TrainingPreprocessor(currency, payment_format)
-            return cls(booster=booster, preprocessor=preprocessor)
+            return cls(booster=booster, preprocessor=preprocessor, manifest=manifest)
         except Exception as exc:
             raise VectorPredictionError("model artifact unavailable or incompatible") from exc
 

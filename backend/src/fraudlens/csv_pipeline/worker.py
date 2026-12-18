@@ -20,7 +20,7 @@ from fraudlens.csv_pipeline.contracts import (
 from fraudlens.csv_pipeline.ingestion import FileFailure, ingest_and_publish, parse_csv
 from fraudlens.csv_pipeline.observability import emit_stage_event, safe_code
 from fraudlens.csv_pipeline.quality import assess_records
-from fraudlens.csv_pipeline.repository import CsvPipelineRepository, ExecutionLease
+from fraudlens.csv_pipeline.repository import CsvPipelineRepository, ExecutionLease, StaleLeaseError
 from fraudlens.csv_pipeline.settings import PipelineSettings, load_settings
 
 MINIMUM_FREE_BYTES = 512 * 1024 * 1024
@@ -312,7 +312,18 @@ class CsvPipelineWorker:
                         result = None
                     break
                 if elapsed - last_heartbeat >= HEARTBEAT_INTERVAL_SECONDS:
-                    current_lease = self.repository.heartbeat(current_lease)
+                    try:
+                        current_lease = self.repository.heartbeat(current_lease)
+                    except StaleLeaseError:
+                        # The child may have committed and removed its lease just
+                        # before the parent's next heartbeat. A matching terminal
+                        # generation is complete; any other stale fence still fails.
+                        latest = self.repository.get_job_details(current_lease.job_id)
+                        if (latest is not None
+                                and latest['lease_generation'] == current_lease.generation
+                                and latest['status'] in ('succeeded', 'failed')):
+                            return True
+                        raise
                     last_heartbeat = elapsed
             process.join(timeout=5)
             if result is None:

@@ -4,6 +4,7 @@ import type { CaseDetail, CaseDetailResponse, CaseListResponse } from "../contra
 import { ModelFindings, RagExplanation, RelatedAlerts, type InsightKnowledgeClient } from "../cases/CaseInsights";
 import { knowledgeClient } from "../investigation/api";
 import { InvestigationPanel } from "./InvestigationPanel";
+import { LocalContributions } from "./LocalContributions";
 interface CaseClient {
   getCases(options: { signal: AbortSignal; dataset?: boolean }): Promise<CaseListResponse>;
   getCase(caseId: string, options: { signal: AbortSignal; snapshot?: string }): Promise<CaseDetailResponse>;
@@ -76,7 +77,7 @@ function DatasetDetail({ detail }: { detail: Extract<CaseDetailResponse, { contr
         <div><dt>Istorija do (isključivo)</dt><dd>{risk.history_cutoff_exclusive_at}</dd></div>
         <div><dt>Stvarno vreme bodovanja (UTC)</dt><dd>{risk.scored_at}</dd></div>
         <div><dt>Pokrivenost istorije</dt><dd>{risk.history_coverage.state} · {risk.history_coverage.start ?? "nepoznat početak"}</dd></div>
-      </dl><h4>Objašnjenje</h4>
+      </dl><h4>Objašnjenje u objavljenoj v2 procjeni</h4>
       {risk.explanation.status === "unavailable"
         ? <p className="explanation">Objašnjenje nedostupno: {risk.explanation.reason_code}.</p>
         : <>
@@ -206,6 +207,7 @@ export function CasesPage({ client = defaultClient, dataset = import.meta.env.VI
             <ModelFindings key={`mf-${state.detail.case_id}`} detail={state.detail} />
             <RelatedAlerts key={`ra-${state.detail.case_id}`} detail={state.detail} listing={listing} client={client} />
             <RagExplanation key={`rag-${state.detail.case_id}`} detail={state.detail} knowledge={knowledge} />
+            {state.detail.risk_assessment.score_source === 'model' && <LocalContributions detail={state.detail} />}
             <InvestigationPanel key={state.detail.case_id} caseId={state.detail.case_id} dataset /></> : <>
             <FixtureDetail detail={state.detail} />
             <ModelFindings key={`mf-${state.detail.case_id}`} detail={state.detail} />
