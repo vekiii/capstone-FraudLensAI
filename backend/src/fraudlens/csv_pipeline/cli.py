@@ -10,7 +10,13 @@ from pathlib import Path
 
 from fraudlens.csv_pipeline.blobs import BlobStore
 from fraudlens.csv_pipeline.calibration_protocol import freeze_protocol
+from fraudlens.csv_pipeline.contracts import (
+    MAX_SOURCE_BYTES,
+    IncrementalSourceLocator,
+    IncrementalSourceManifest,
+)
 from fraudlens.csv_pipeline.health import write_worker_heartbeat
+from fraudlens.csv_pipeline.incremental import IncrementalIngestionService
 from fraudlens.csv_pipeline.lineage import resolve_prediction_lineage
 from fraudlens.csv_pipeline.registry import activate_release, register_model
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository
@@ -31,6 +37,15 @@ def main(argv: list[str] | None = None) -> int:
     worker_parser = subparsers.add_parser('worker', help='run the local bounded quality worker')
     worker_parser.add_argument('--once', action='store_true', help='process at most one job')
     worker_parser.add_argument('--poll-seconds', type=float, default=1.0)
+    collection_parser = subparsers.add_parser('create-collection', help='create an incremental source collection')
+    collection_parser.add_argument('--collection-id')
+    submit_parser = subparsers.add_parser('ingest-manifest', help='submit a bounded incremental source manifest')
+    submit_parser.add_argument('--request-json', required=True, type=Path,
+                               help='manifest and local source references beneath CSV_PIPELINE_OPERATOR_ROOT')
+    report_parser = subparsers.add_parser('incremental-report', help='print a path-free incremental run report')
+    report_parser.add_argument('--run-id', required=True)
+    resume_parser = subparsers.add_parser('resume-ingestion', help='resume an admitted incremental run')
+    resume_parser.add_argument('--run-id', required=True)
     register_parser = subparsers.add_parser('register-model', help='register the externally pinned local model bundle')
     register_parser.add_argument('--bundle', required=True, type=Path)
     register_parser.add_argument('--expected-manifest-sha256', required=True)
@@ -99,7 +114,27 @@ def main(argv: list[str] | None = None) -> int:
         repository = CsvPipelineRepository(settings.database_path, blobs)
         repository.initialize()
         try:
-            if args.command == 'register-reference':
+            if args.command == 'create-collection':
+                from uuid import UUID
+                collection_id = IncrementalIngestionService(repository).create_collection(
+                    UUID(args.collection_id) if args.collection_id else None)
+                print(json.dumps({'collection_id': str(collection_id)}, sort_keys=True, separators=(',', ':')))
+            elif args.command == 'ingest-manifest':
+                request = _read_operator_json(args.request_json)
+                manifest_value = request.get('manifest')
+                if not isinstance(manifest_value, dict):
+                    raise ValueError('manifest object is required')
+                manifest = IncrementalSourceManifest.model_validate(manifest_value)
+                source_bytes = [_read_incremental_source(source) for source in manifest.sources]
+                run_id = IncrementalIngestionService(repository).submit_manifest(manifest, source_bytes)
+                print(json.dumps({'run_id': str(run_id)}, sort_keys=True, separators=(',', ':')))
+            elif args.command == 'incremental-report':
+                report = IncrementalIngestionService(repository).get_report(args.run_id)
+                print(report.model_dump_json())
+            elif args.command == 'resume-ingestion':
+                report = IncrementalIngestionService(repository).advance_run(args.run_id)
+                print(report.model_dump_json())
+            elif args.command == 'register-reference':
                 vocabulary = _read_operator_json(args.vocabulary_json)
                 if set(vocabulary) != {'current_payment_currency', 'current_payment_format'}:
                     raise ValueError('closed category vocabulary is required')
@@ -235,6 +270,36 @@ def _read_operator_bytes(path: Path) -> bytes:
     if len(value) > 1_048_576:
         raise ValueError('operator JSON exceeds the 1 MiB limit')
     return value
+
+
+def _read_incremental_source(source: IncrementalSourceLocator) -> bytes:
+    """Resolve an incremental source without allowing paths outside operator root."""
+    if source.blob_sha256 is not None:
+        data = BlobStore(load_settings().storage_root).read(source.blob_sha256)
+    else:
+        root_value = os.environ.get('CSV_PIPELINE_OPERATOR_ROOT')
+        if not root_value:
+            raise ValueError('CSV_PIPELINE_OPERATOR_ROOT is required for source paths')
+        root = Path(root_value).resolve(strict=True)
+        relative = Path(source.path)
+        if relative.is_absolute():
+            raise ValueError('incremental source path must be relative')
+        candidate = root / relative
+        for path_part in (candidate, *candidate.parents):
+            if path_part == root:
+                break
+            if path_part.is_symlink() or (hasattr(path_part, 'is_junction') and path_part.is_junction()):
+                raise ValueError('operator symlink or junction input is forbidden')
+        resolved = candidate.resolve(strict=True)
+        if not resolved.is_relative_to(root) or resolved == root or not resolved.is_file():
+            raise ValueError('incremental source must resolve beneath operator root')
+        if resolved.stat().st_size > MAX_SOURCE_BYTES:
+            raise ValueError('incremental source exceeds the existing CSV size limit')
+        with resolved.open('rb') as stream:
+            data = stream.read(MAX_SOURCE_BYTES + 1)
+    if len(data) > MAX_SOURCE_BYTES:
+        raise ValueError('incremental source exceeds the existing CSV size limit')
+    return data
 
 
 if __name__ == '__main__':

@@ -340,6 +340,7 @@ def test_scoped_migration_is_idempotent_and_never_touches_investigation_database
         'V006__monitoring_execution.sql',
         'V007__coverage.sql',
         'V008__operator_execution.sql',
+        'V009__incremental_ingestion.sql',
     ]
     assert investigation_db.read_bytes() == original_bytes
 

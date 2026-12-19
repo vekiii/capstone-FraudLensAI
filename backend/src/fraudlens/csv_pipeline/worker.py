@@ -18,7 +18,7 @@ from fraudlens.csv_pipeline.contracts import (
     JobKind,
 )
 from fraudlens.csv_pipeline.ingestion import FileFailure, ingest_and_publish, parse_csv
-from fraudlens.csv_pipeline.observability import emit_stage_event, safe_code
+from fraudlens.csv_pipeline.observability import emit_service_event, emit_stage_event, safe_code
 from fraudlens.csv_pipeline.quality import assess_records
 from fraudlens.csv_pipeline.repository import CsvPipelineRepository, ExecutionLease, StaleLeaseError
 from fraudlens.csv_pipeline.settings import PipelineSettings, load_settings
@@ -240,6 +240,15 @@ class CsvPipelineWorker:
 
     def run_once(self) -> bool:
         """Run one queued job; false means no lease was available."""
+        # Reconcile any already-published quality jobs before claiming new work.
+        # This recovers the crash window between Feature 008 publication and the
+        # incremental ledger transaction without changing the quality worker.
+        from fraudlens.csv_pipeline.incremental import IncrementalIngestionService
+        incremental = IncrementalIngestionService(self.repository)
+        try:
+            incremental.advance_active_runs()
+        except Exception:
+            emit_service_event('OPERATIONS_UNAVAILABLE')
         lease = self.repository.claim_next()
         if lease is None:
             return False
@@ -248,7 +257,12 @@ class CsvPipelineWorker:
         emit_stage_event(job_id=str(lease.job_id), stage=details['stage'], code='STARTED',
                          attempt=details['attempt'], duration_seconds=0.0)
         try:
-            return self._execute_claimed(lease)
+            result = self._execute_claimed(lease)
+            try:
+                incremental.advance_active_runs()
+            except Exception:
+                emit_service_event('OPERATIONS_UNAVAILABLE')
+            return result
         finally:
             latest = self.repository.get_job_details(lease.job_id)
             status_code = {'succeeded': 'SUCCEEDED', 'failed': 'FAILED'}.get(latest['status'], 'LEASE_ACTIVE')

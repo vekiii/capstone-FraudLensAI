@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -22,6 +22,8 @@ MAX_SOURCE_RECORDS = 100_000
 MAX_FIELD_BYTES = 65_536
 MAX_ACTIVE_EXECUTION_LEASES = 1
 MAX_QUEUED_JOBS = 10
+MAX_INCREMENTAL_SOURCES = 100
+MAX_INCREMENTAL_TOTAL_SOURCE_BYTES = 104_857_600
 IDEMPOTENCY_KEY_MIN_LENGTH = 1
 IDEMPOTENCY_KEY_MAX_LENGTH = 128
 LEASE_TTL_SECONDS = 60
@@ -205,6 +207,110 @@ class IdempotencyRequest(ClosedContract):
         if any(ord(character) < 0x20 or ord(character) > 0x7E for character in value):
             raise ValueError('idempotency key must contain printable ASCII only')
         return value
+
+
+class IncrementalSourceLocator(ClosedContract):
+    """One local source path or an already stored immutable blob digest."""
+
+    path: Annotated[str, StringConstraints(min_length=1, max_length=1024)] | None = None
+    blob_sha256: Sha256 | None = None
+
+    @model_validator(mode='after')
+    def exactly_one_locator(self) -> IncrementalSourceLocator:
+        if (self.path is None) == (self.blob_sha256 is None):
+            raise ValueError('source requires exactly one path or blob_sha256')
+        return self
+
+
+class IncrementalManifestSource(ClosedContract):
+    source_identity: Annotated[str, StringConstraints(
+        min_length=1, max_length=128, pattern=r'^[\x21-\x7e]+$')]
+    source: IncrementalSourceLocator
+    display_name: Annotated[str, StringConstraints(max_length=180)] | None = None
+
+
+class IncrementalSourceManifest(ClosedContract):
+    """Closed, versioned local request; local paths are never persisted in a run."""
+
+    contract_version: Literal['incremental-source-manifest-v1']
+    collection_id: UUID | None = None
+    idempotency_key: Annotated[str, StringConstraints(
+        min_length=IDEMPOTENCY_KEY_MIN_LENGTH, max_length=IDEMPOTENCY_KEY_MAX_LENGTH,
+        pattern=r'^[\x20-\x7e]+$')]
+    mode: Literal['append', 'rebuild', 'verify_replay']
+    generation: Annotated[int, Field(strict=True, ge=1)] | None = None
+    schema_version: Literal['csv-transactions-v1']
+    normalization_version: Literal['csv-cleaning-v1']
+    dedupe_policy_version: Literal['event-id-canonical-v1']
+    sources: Annotated[list[IncrementalManifestSource], Field(
+        min_length=1, max_length=MAX_INCREMENTAL_SOURCES)]
+    replay_of_run_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def valid_mode_fields(self) -> IncrementalSourceManifest:
+        if self.mode == 'append' and self.generation is not None:
+            raise ValueError('append selects the active generation')
+        if self.mode == 'verify_replay' and self.replay_of_run_id is None:
+            raise ValueError('verify_replay requires replay_of_run_id')
+        if self.mode != 'verify_replay' and self.replay_of_run_id is not None:
+            raise ValueError('replay_of_run_id is only valid for verify_replay')
+        if self.mode == 'rebuild' and self.generation is not None:
+            raise ValueError('rebuild creates a new generation')
+        return self
+
+
+class IncrementalCheckpoint(ClosedContract):
+    last_committed_sequence: Annotated[int, Field(strict=True, ge=0)]
+    total_occurrences: Annotated[int, Field(strict=True, ge=0)]
+    last_source_sha256: Sha256 | None = None
+
+
+class IncrementalQualityTotals(ClosedContract):
+    source_count: NonNegativeInt
+    accepted_count: NonNegativeInt
+    rejected_count: NonNegativeInt
+    duplicate_count: NonNegativeInt
+
+
+class IncrementalDispositionTotals(ClosedContract):
+    new: NonNegativeInt
+    duplicate_prior: NonNegativeInt
+    conflict_prior: NonNegativeInt
+    duplicate_source: NonNegativeInt
+    duplicate_within_file: NonNegativeInt
+    quality_rejected: NonNegativeInt
+
+
+class IncrementalSourceSummary(ClosedContract):
+    ordinal: Annotated[int, Field(strict=True, ge=1)]
+    generation_sequence: Annotated[int, Field(strict=True, ge=1)]
+    source_identity: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    source_sha256: Sha256
+    status: Literal['pending', 'queued', 'running', 'committed', 'blocked']
+    source_disposition: Literal['processed', 'duplicate_source', 'source_conflict'] | None = None
+    quality_job_id: UUID | None = None
+    dataset_id: UUID | None = None
+    safe_error_code: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+class IncrementalRunReport(ClosedContract):
+    """Path-free projection of durable incremental run and outcome state."""
+
+    contract_version: Literal['incremental-run-report-v1']
+    run_id: UUID
+    collection_id: UUID
+    generation: Annotated[int, Field(strict=True, ge=1)]
+    mode: Literal['append', 'rebuild', 'verify_replay']
+    status: Literal[
+        'queued', 'running', 'failed_retryable', 'blocked', 'succeeded',
+        'succeeded_with_conflicts', 'failed_terminal', 'cancelled',
+    ]
+    manifest_sha256: Sha256
+    checkpoint: IncrementalCheckpoint
+    quality_totals: IncrementalQualityTotals
+    incremental_totals: IncrementalDispositionTotals
+    generation_digest: Sha256 | None = None
+    sources: list[IncrementalSourceSummary]
 
 
 class PreparationRequestContract(ClosedContract):

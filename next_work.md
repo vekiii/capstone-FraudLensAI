@@ -1,3 +1,37 @@
+## Graph database investigation proposal — 2026-12-19
+
+Prepared [graph-database-proposal.md](docs/data-engineering/graph-database-proposal.md)
+for team review. Reviewed the root contributor instructions, constitution,
+`original_idea.md`, current pipeline review, incremental ingestion design, and
+Feature 010 V009 migration/schema. Confirmed current durable transaction details
+remain in source blobs and per-file outcomes; V009 `event_registry` stores event
+identity, fingerprint and first-seen provenance, but not account endpoints or
+complete graph facts. No application architecture, dependency, database, or
+projection was changed.
+
+Exploratory evidence: Python stdlib `sqlite3` 3.49.1 over a 5,000-edge synthetic
+in-memory table returned 2 direct neighbors in 0.000109s and 3 depth-3 reachable
+nodes in 0.000211s. A single smoke run only; not a comparative benchmark, not
+production-scale validation, and Python `tracemalloc` excludes SQLite C memory.
+No NetworkX or Neo4j benchmark was run; repository dependency manifests contain
+no NetworkX/Neo4j reference. Proposal recommends **NO GO** for MVP graph storage
+or projection and asks the team to identify a named workflow and thresholds
+before approving a separate synthetic benchmark. No new dependency was added.
+
+**One concrete next step:** obtain a recorded team decision on whether a named
+multi-hop investigation workflow merits a separate synthetic benchmark. Keep
+Feature 010 T011 and the independent Feature 008/PR #13 gates unchanged.
+
+## Feature 010 incremental CSV ingestion — implementation progress — 2026-12-19
+
+The user explicitly confirmed team approval for Feature 010 and requested the first ten tasks from its task plan. Work is on `feature/010-incremental-csv-ingestion`, based on Feature 008 source revision `6e171e5af2b0ce5a978a22adc330a33ae763e462`. Approval policies and unresolved acceptance gates are recorded in `specs/010-incremental-csv-ingestion/approval-decision.md`.
+
+T001–T010 are implemented: closed manifest/report contracts; additive V009 schema; clean initialization and simulated V008 upgrade; collection/run admission and concurrent mutation guard; idempotency and source identity handling; local CLI source resolution under the operator root with source-size bounds. Incremental focused tests: **23 passed**. Complete `backend/tests/csv_pipeline` regression: **452 passed in 205.23s**. Ruff: **All checks passed**. The first broad regression run caught one existing test's expected migration list ending at V008; it now includes V009, and the complete rerun passed. The first pytest attempt could not set up temp fixtures because the machine temp path denied access; successful runs used workspace-local pytest temp directories. Detailed evidence: [Feature 010 T001–T010 progress](evidence/tasks/feature-010-first-ten-task-readiness-2026-12-19.md).
+
+Feature 008 and PR #13 review gates were not changed. No commit, push or merge occurred. Detailed evidence: [Feature 010 T001–T010 progress](evidence/tasks/feature-010-first-ten-task-readiness-2026-12-19.md).
+
+**One concrete next step:** continue with T011 (link each occurrence to one deterministic ordinary quality job and test submission/recovery idempotency); do not infer remaining Feature 010 tasks, independent review, or Feature 008/PR #13 gates complete from this test run.
+
 ## PR #13 fixture CI failure follow-up — 2026-12-18
 
 After `dcfff05` was pushed, both reported CSV Pipeline MVP Actions runs failed in
