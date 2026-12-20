@@ -1,3 +1,29 @@
+## Feature 010 incremental CSV ingestion — T011–T023 progress — 2026-12-19
+
+Completed T011–T023 in `specs/010-incremental-csv-ingestion/tasks.md` on
+`feature/010-incremental-csv-ingestion`. Added source-job submission recovery,
+pure canonical-record classification, conflict-safe immutable event insertion,
+atomic reconciliation/recovery tests, queue/retry lifecycle coverage,
+concurrent append/rebuild/event-ID race tests, late-event sequence checks,
+historical source-set and verification-replay admission checks, compatible
+quality-job/dataset reuse, deterministic rebuild digest validation, and atomic
+generation activation failure tests. Tasks T011–T023 are checked with links to
+the [execution receipt](evidence/tasks/feature-010-t011-t023-2026-12-19.md).
+
+Verification: feature-focused contracts/CLI/migration/incremental suite **45
+passed**; full `backend/tests/csv_pipeline` regression **474 passed in 253.04s**.
+After the full run, the strengthened barrier-based duplicate-event admission
+test passed separately (**1 passed**), then the current focused suite passed
+again (**45 passed**). Ruff passed for changed Python files and final
+`git diff --check` passed. No public API/CSV/quality/scoring contract or
+Feature 008 gate changed. No hosted run, independent review, commit or push was
+performed in this task. T024 onward remain open; reviewer-owned checklists were
+not modified to signal approval.
+
+**One concrete next step:** execute T024 (derive and verify run quality and
+incremental totals independently, including unresolved-run checkpoint/error
+reporting) before proceeding to lineage work.
+
 ## Graph database investigation proposal — 2026-12-19
 
 Prepared [graph-database-proposal.md](docs/data-engineering/graph-database-proposal.md)
@@ -30,7 +56,9 @@ T001–T010 are implemented: closed manifest/report contracts; additive V009 sch
 
 Feature 008 and PR #13 review gates were not changed. No commit, push or merge occurred. Detailed evidence: [Feature 010 T001–T010 progress](evidence/tasks/feature-010-first-ten-task-readiness-2026-12-19.md).
 
-**One concrete next step:** continue with T011 (link each occurrence to one deterministic ordinary quality job and test submission/recovery idempotency); do not infer remaining Feature 010 tasks, independent review, or Feature 008/PR #13 gates complete from this test run.
+T011–T023 have since been completed on the Feature 010 branch; see the current
+handoff at the top of this file. Do not infer T024 onward, independent review,
+or Feature 008/PR #13 gates complete from this test run.
 
 ## PR #13 fixture CI failure follow-up — 2026-12-18
 

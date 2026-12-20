@@ -4,8 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Literal, Sequence
 from uuid import UUID, uuid4
 
 from fraudlens.csv_pipeline.contracts import (
@@ -16,7 +17,7 @@ from fraudlens.csv_pipeline.contracts import (
     IncrementalSourceManifest,
 )
 from fraudlens.csv_pipeline.ingestion import FileFailure, parse_csv
-from fraudlens.csv_pipeline.quality import QualityReport, assess_records
+from fraudlens.csv_pipeline.quality import CanonicalRecord, QualityReport, RowResult, assess_records
 from fraudlens.csv_pipeline.repository import (
     CsvPipelineRepository,
     IdempotencyConflict,
@@ -30,6 +31,39 @@ class IncrementalIngestionError(ValueError):
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
+
+
+@dataclass(frozen=True)
+class RecordClassification:
+    disposition: Literal[
+        'new', 'duplicate_prior', 'conflict_prior', 'duplicate_within_file', 'quality_rejected',
+    ]
+    event_id: str | None
+    canonical_fingerprint: str | None
+    insert_registry: bool
+
+
+def classify_quality_row(
+    result: RowResult,
+    record: CanonicalRecord | None,
+    existing_fingerprint: str | None,
+) -> RecordClassification:
+    """Map unchanged Feature 008 outcomes into collection-level dispositions."""
+    if result.outcome == 'rejected':
+        return RecordClassification('quality_rejected', None, None, False)
+    if result.outcome == 'duplicate':
+        return RecordClassification(
+            'duplicate_within_file', result.event_id,
+            record.canonical_sha256 if record is not None else existing_fingerprint, False,
+        )
+    if result.outcome != 'accepted' or record is None or result.event_id != record.event_id:
+        raise IncrementalIngestionError('QUALITY_ROW_MISMATCH')
+    fingerprint = record.canonical_sha256
+    if existing_fingerprint is None:
+        return RecordClassification('new', result.event_id, fingerprint, True)
+    if existing_fingerprint == fingerprint:
+        return RecordClassification('duplicate_prior', result.event_id, fingerprint, False)
+    return RecordClassification('conflict_prior', result.event_id, fingerprint, False)
 
 
 def _now() -> str:
@@ -181,6 +215,43 @@ class IncrementalIngestionService:
                 connection.rollback()
                 raise IncrementalIngestionError('POLICY_MISMATCH')
 
+            if manifest.mode == 'rebuild':
+                historical_sources = [
+                    (row['source_identity'], row['source_sha256'])
+                    for row in connection.execute(
+                        'SELECT source_identity,source_sha256 FROM run_sources '
+                        "WHERE collection_id=? AND generation_no=? AND status='committed' "
+                        'ORDER BY generation_sequence',
+                        (collection_id, int(collection['active_generation_no'])),
+                    )
+                ]
+                requested_sources = [
+                    (entry['source_identity'], entry['source_sha256']) for entry in canonical_sources
+                ]
+                if not historical_sources or requested_sources != historical_sources:
+                    connection.rollback()
+                    raise IncrementalIngestionError('REBUILD_SOURCE_SET_MISMATCH')
+            elif manifest.mode == 'verify_replay':
+                original = connection.execute(
+                    'SELECT r.collection_id,r.mode,r.status,r.manifest_json,g.result_digest '
+                    'FROM ingestion_runs r JOIN collection_generations g '
+                    'ON g.collection_id=r.collection_id AND g.generation_no=r.generation_no '
+                    'WHERE r.run_id=?', (manifest_value['replay_of_run_id'],),
+                ).fetchone()
+                if (original is None or original['collection_id'] != collection_id
+                        or original['mode'] == 'verify_replay'
+                        or original['status'] not in {'succeeded', 'succeeded_with_conflicts'}
+                        or original['result_digest'] is None):
+                    connection.rollback()
+                    raise IncrementalIngestionError('REPLAY_RUN_UNAVAILABLE')
+                original_manifest = json.loads(original['manifest_json'])
+                if (original_manifest.get('sources') != canonical_sources
+                        or original_manifest.get('schema_version') != manifest.schema_version
+                        or original_manifest.get('normalization_version') != manifest.normalization_version
+                        or original_manifest.get('dedupe_policy_version') != manifest.dedupe_policy_version):
+                    connection.rollback()
+                    raise IncrementalIngestionError('REPLAY_INPUT_MISMATCH')
+
             target_generation = generation_no
             if manifest.mode != 'append':
                 connection.execute(
@@ -312,14 +383,27 @@ class IncrementalIngestionService:
 
     def _ensure_quality_job(self, run_id: str, source: sqlite3.Row) -> IncrementalRunReport:
         data = self.repository.blob_store.read(source['source_sha256'])
-        try:
-            job = self.repository.submit_upload(
-                data, idempotency_key=f"incremental-{run_id}-{source['ordinal']}",
-                schema_version='csv-transactions-v1', cleaning_version='csv-cleaning-v1',
-            )
-        except QueueCapacityError:
-            self._set_run_status(run_id, 'failed_retryable', 'QUEUE_CAPACITY')
-            return self.get_report(run_id)
+        with self.repository.connection() as connection:
+            existing = connection.execute(
+                'SELECT j.id FROM jobs j JOIN datasets d ON d.id=j.dataset_id '
+                "WHERE j.kind='quality' AND j.status='succeeded' AND j.source_digest=? "
+                "AND d.schema_version='csv-transactions-v1' AND d.cleaning_version='csv-cleaning-v1' "
+                'ORDER BY j.created_at_utc,j.id LIMIT 1',
+                (source['source_sha256'],),
+            ).fetchone()
+        if existing is not None:
+            job = self.repository.get_job(existing['id'])
+            if job is None:
+                raise IncrementalIngestionError('QUALITY_JOB_UNAVAILABLE')
+        else:
+            try:
+                job = self.repository.submit_upload(
+                    data, idempotency_key=f"incremental-{run_id}-{source['ordinal']}",
+                    schema_version='csv-transactions-v1', cleaning_version='csv-cleaning-v1',
+                )
+            except QueueCapacityError:
+                self._set_run_status(run_id, 'failed_retryable', 'QUEUE_CAPACITY')
+                return self.get_report(run_id)
         with self.repository.connection() as connection:
             connection.execute('BEGIN IMMEDIATE')
             connection.execute(
@@ -399,53 +483,47 @@ class IncrementalIngestionService:
 
             for result in quality.rows:
                 record = accepted.get(result.record_number)
-                event_id = result.event_id
-                fingerprint = record.canonical_sha256 if record else None
                 matched = None
-                if result.outcome == 'rejected':
-                    disposition = 'quality_rejected'
-                    event_id = None
-                elif result.outcome == 'duplicate':
-                    disposition = 'duplicate_within_file'
+                winner = None
+                if result.outcome != 'rejected' and result.event_id is not None:
                     winner = connection.execute(
                         'SELECT first_run_id,first_source_ordinal,first_record_number,canonical_fingerprint '
                         'FROM event_registry WHERE collection_id=? AND generation_no=? AND event_id=?',
-                        (source['collection_id'], source['generation_no'], event_id),
+                        (source['collection_id'], source['generation_no'], result.event_id),
                     ).fetchone()
-                    if winner is not None:
-                        matched = winner
-                        fingerprint = fingerprint or winner['canonical_fingerprint']
-                else:
-                    if record is None:
-                        connection.rollback()
-                        raise IncrementalIngestionError('QUALITY_ROW_MISMATCH')
-                    winner = connection.execute(
-                        'SELECT first_run_id,first_source_ordinal,first_record_number,canonical_fingerprint '
-                        'FROM event_registry WHERE collection_id=? AND generation_no=? AND event_id=?',
-                        (source['collection_id'], source['generation_no'], event_id),
-                    ).fetchone()
-                    if winner is None:
-                        connection.execute(
-                            'INSERT INTO event_registry(collection_id,generation_no,event_id,canonical_fingerprint,'
-                            'first_run_id,first_source_ordinal,first_record_number,created_at_utc) '
-                            'VALUES (?,?,?,?,?,?,?,?)',
-                            (source['collection_id'], source['generation_no'], event_id, fingerprint,
-                             run_id, source['ordinal'], result.record_number, now),
-                        )
-                        disposition = 'new'
-                    elif winner['canonical_fingerprint'] == fingerprint:
-                        disposition = 'duplicate_prior'
-                        matched = winner
-                    else:
-                        disposition = 'conflict_prior'
-                        matched = winner
+                classified = classify_quality_row(
+                    result, record, None if winner is None else winner['canonical_fingerprint'],
+                )
+                if classified.insert_registry:
+                    inserted = connection.execute(
+                        'INSERT INTO event_registry(collection_id,generation_no,event_id,canonical_fingerprint,'
+                        'first_run_id,first_source_ordinal,first_record_number,created_at_utc) '
+                        'VALUES (?,?,?,?,?,?,?,?) '
+                        'ON CONFLICT(collection_id,generation_no,event_id) DO NOTHING',
+                        (source['collection_id'], source['generation_no'], classified.event_id,
+                         classified.canonical_fingerprint, run_id, source['ordinal'],
+                         result.record_number, now),
+                    )
+                    if inserted.rowcount == 0:
+                        winner = connection.execute(
+                            'SELECT first_run_id,first_source_ordinal,first_record_number,canonical_fingerprint '
+                            'FROM event_registry WHERE collection_id=? AND generation_no=? AND event_id=?',
+                            (source['collection_id'], source['generation_no'], classified.event_id),
+                        ).fetchone()
+                        if winner is None:
+                            connection.rollback()
+                            raise IncrementalIngestionError('REGISTRY_WINNER_UNAVAILABLE')
+                        classified = classify_quality_row(result, record, winner['canonical_fingerprint'])
+                if classified.disposition in {'duplicate_prior', 'conflict_prior', 'duplicate_within_file'}:
+                    matched = winner
                 connection.execute(
                     'INSERT INTO incremental_record_outcomes(run_id,source_ordinal,collection_id,generation_no,'
                     'dataset_id,record_number,disposition,event_id,canonical_fingerprint,matched_first_run_id,'
                     'matched_first_source_ordinal,matched_first_record_number) '
                     'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                     (run_id, source['ordinal'], source['collection_id'], source['generation_no'],
-                     str(job['dataset_id']), result.record_number, disposition, event_id, fingerprint,
+                     str(job['dataset_id']), result.record_number, classified.disposition,
+                     classified.event_id, classified.canonical_fingerprint,
                      None if matched is None else matched['first_run_id'],
                      None if matched is None else matched['first_source_ordinal'],
                      None if matched is None else matched['first_record_number']),
@@ -537,7 +615,33 @@ class IncrementalIngestionService:
                     'WHERE collection_id=? AND generation_no=?',
                     (digest, now, run['collection_id'], run['generation_no']),
                 )
+                if status == 'failed_terminal':
+                    connection.execute(
+                        "UPDATE ingestion_runs SET status=?,safe_error_code=?,updated_at_utc=?,completed_at_utc=? "
+                        'WHERE run_id=?',
+                        (status, 'REPLAY_DIGEST_MISMATCH', now, now, run_id),
+                    )
+                    connection.commit()
+                    return self.get_report(run_id)
             elif run['mode'] == 'rebuild':
+                original_generation = connection.execute(
+                    'SELECT result_digest FROM collection_generations '
+                    'WHERE collection_id=? AND generation_no=?',
+                    (run['collection_id'], generation['rebuild_of_generation_no']),
+                ).fetchone()
+                if original_generation is None or original_generation['result_digest'] != digest:
+                    connection.execute(
+                        "UPDATE collection_generations SET status='failed',result_digest=?,completed_at_utc=? "
+                        'WHERE collection_id=? AND generation_no=?',
+                        (digest, now, run['collection_id'], run['generation_no']),
+                    )
+                    connection.execute(
+                        "UPDATE ingestion_runs SET status='failed_terminal',safe_error_code=?,"
+                        'updated_at_utc=?,completed_at_utc=? WHERE run_id=?',
+                        ('REBUILD_DIGEST_MISMATCH', now, now, run_id),
+                    )
+                    connection.commit()
+                    return self.get_report(run_id)
                 collection = connection.execute(
                     'SELECT active_generation_no FROM ingestion_collections WHERE collection_id=?',
                     (run['collection_id'],),
@@ -556,11 +660,15 @@ class IncrementalIngestionService:
                     'WHERE collection_id=? AND generation_no=?',
                     (digest, now, run['collection_id'], run['generation_no']),
                 )
-                connection.execute(
+                pointer = connection.execute(
                     'UPDATE ingestion_collections SET active_generation_no=? WHERE collection_id=? '
                     'AND active_generation_no=?',
                     (run['generation_no'], run['collection_id'], generation['rebuild_of_generation_no']),
                 )
+                if pointer.rowcount != 1:
+                    connection.rollback()
+                    self._block_run(run_id, 'ACTIVE_GENERATION_CHANGED')
+                    return self.get_report(run_id)
             connection.execute(
                 'UPDATE ingestion_runs SET status=?,safe_error_code=NULL,updated_at_utc=?,completed_at_utc=? '
                 'WHERE run_id=?', (status, now, now, run_id),
