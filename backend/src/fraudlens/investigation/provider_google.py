@@ -7,8 +7,9 @@ API is meant for synthetic data only: Google states that free-tier content is us
 improve its products.
 
 - Tools become ``functionDeclarations`` with ``parametersJsonSchema``.
-- The report schema is sent as ``responseJsonSchema`` (references inlined, regex patterns
-  dropped); the unchanged local validator still checks the full schema.
+- The report schema is sent as ``responseJsonSchema`` (references inlined, regex patterns and
+  size limits dropped, evidence ids bound to this attempt); the unchanged local validator
+  still checks the full schema. A forced tool call is sent without it.
 - The model's content is kept verbatim in the history, including ``thoughtSignature``,
   which thinking models require on the next request.
 - 429 errors carry ``RetryInfo``; a per-day quota is not retryable.
@@ -36,9 +37,19 @@ INVALID_OUTPUT = frozenset({'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', '
                             'MALFORMED_RESPONSE'})
 
 
-def gemini_schema(*, require_case_sections=False):
-    """The provider report schema without $ref/$defs and regex patterns."""
-    schema = compile_report_schema(require_case_sections=require_case_sections)
+# Gemini compiles the schema into a decoding grammar and rejects it ("too many states")
+# when these are present. The local validator still enforces every one of them.
+UNSENT_KEYWORDS = frozenset({'pattern', 'format', 'minimum', 'maximum', 'minLength', 'maxLength',
+                             'minItems', 'maxItems'})
+
+
+def gemini_schema(evidence=()):
+    """The provider report schema without $ref/$defs, regex patterns and size limits.
+
+    ``evidence`` is the evidence returned so far in this attempt. With it, claims can only
+    use existing evidence ids, of the kind the local validator accepts for that claim.
+    """
+    schema = compile_report_schema()
     definitions = schema.pop('$defs')
 
     def inline(node):
@@ -48,8 +59,45 @@ def gemini_schema(*, require_case_sections=False):
             return node
         if '$ref' in node:
             return inline(copy.deepcopy(definitions[node['$ref'].rsplit('/', 1)[-1]]))
-        return {key: inline(value) for key, value in node.items() if key != 'pattern'}
-    return inline(schema)
+        return {key: inline(value) for key, value in node.items() if key not in UNSENT_KEYWORDS}
+    schema = inline(schema)
+    if evidence:
+        _bind_evidence(schema['properties'], evidence)
+    return schema
+
+
+def _bind_evidence(sections, evidence):
+    kinds = {item['evidence_id']: item['kind'] for item in evidence}
+    procedures = [ref for ref, kind in kinds.items() if kind == 'procedure']
+    observed = [ref for ref, kind in kinds.items() if kind != 'procedure']
+    base = sections['summary']['items']
+
+    def claim(kind, refs):
+        variant = copy.deepcopy(base)
+        fields = variant['properties']
+        fields['kind'] = dict(type='string', enum=[kind])
+        assertions, quotes = fields['exact_assertions'], fields['quotes']
+        fields['evidence_refs']['items'] = dict(type='string', enum=refs)
+        for owner in (assertions, quotes):
+            owner['items']['properties']['evidence_ref'] = dict(type='string', enum=refs)
+        assertions['description'] = (
+            'Always []: procedure evidence has no facts.' if kind == 'procedure' else
+            'Path/value pairs copied unchanged from the facts of an item in evidence_refs; otherwise [].')
+        quotes['description'] = 'Usually []. A quote is an exact, unbroken substring of the cited text.'
+        return variant
+
+    allowed = {kind: claim(kind, refs) for kind, refs in (
+        ('observation', observed), ('hypothesis', observed), ('procedure', procedures)) if refs}
+    for section in ('summary', 'risk_indicators'):
+        sections[section]['items'] = dict(anyOf=list(allowed.values()))
+    for section, kind in (('observed_facts', 'observation'), ('alternative_explanations', 'hypothesis'),
+                          ('recommended_checks', 'procedure')):
+        if kind in allowed:
+            sections[section]['items'] = allowed[kind]
+        else:
+            sections[section]['description'] = f'Must be []: no evidence for a {kind} was returned.'
+    sections['citations']['items'] = dict(type='string', enum=list(kinds))
+    sections['citations']['description'] = 'Every evidence id used in the claims above, once each, and no others.'
 
 
 def function_declarations(tools):
@@ -75,6 +123,8 @@ def _http_error(status, body):
     daily = any('PerDay' in str(violation.get('quotaId', ''))
                 for d in details if str(d.get('@type', '')).endswith('google.rpc.QuotaFailure')
                 for violation in d.get('violations') or [] if isinstance(violation, dict))
+    if status == 503 and not delay:
+        delay = 2  # overloaded; an immediate retry usually fails again
     provider_code = name.lower() if name else None
     if status == 429:
         return ProviderError('provider_failure', retryable=not daily, retry_after=delay, diagnostic=dict(
@@ -146,12 +196,13 @@ class GoogleProvider:
             calling = dict(mode='ANY', allowedFunctionNames=[choice['name']])
         else:
             calling = dict(mode='AUTO')
+        generation = dict(maxOutputTokens=remaining_limits['max_output_tokens'])
+        if calling['mode'] != 'ANY':  # Gemini rejects a forced call combined with a JSON response
+            evidence = [item for message in messages if message['type'] == 'tool_result'
+                        for item in message['result']['evidence']]
+            generation.update(responseMimeType='application/json', responseJsonSchema=gemini_schema(evidence))
         payload = dict(contents=pending, tools=[dict(functionDeclarations=function_declarations(tools))],
-                       toolConfig=dict(functionCallingConfig=calling),
-                       generationConfig=dict(maxOutputTokens=remaining_limits['max_output_tokens'],
-                                             responseMimeType='application/json',
-                                             responseJsonSchema=gemini_schema()),
-                       store=False)
+                       toolConfig=dict(functionCallingConfig=calling), generationConfig=generation, store=False)
         if self.prompt:
             payload['systemInstruction'] = dict(parts=[dict(text=self.prompt)])
         body = canonical(payload)

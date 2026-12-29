@@ -560,6 +560,8 @@ class InvestigationService:
                 cap = 45 if binding.get('semantic_profile') in ('v7', 'v8') else 30
                 if binding.get('history_bounds_version') == 1 and binding.get('semantic_profile') == 'v8':
                     cap = 60
+                if binding['provider_mode'] == 'google':
+                    cap = 60  # free Gemini models can take over 30 s; the configured timeout still applies
                 request_limits = dict(request_timeout=min(cap, limits['request_timeout_seconds'], remaining),
                     max_input_bytes=limits['max_input_bytes'], max_output_tokens=limits['max_output_tokens'],
                     max_response_bytes=limits['max_response_bytes'])

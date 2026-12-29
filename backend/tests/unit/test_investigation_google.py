@@ -78,14 +78,87 @@ def test_request_shape_and_draft():
     assert turn.usage['totalTokenCount'] == 15
 
 
-def test_gemini_schema_inlines_references_and_drops_regex_only():
+def test_gemini_schema_inlines_references_and_drops_limits():
     schema = gemini_schema()
     text = json.dumps(schema)
     assert '$ref' not in text and '$defs' not in text and '"pattern"' not in text
     original = compile_report_schema()
     assert schema['required'] == original['required'] and schema['properties'].keys() == original['properties'].keys()
     claim = schema['properties']['summary']['items']
-    assert claim['additionalProperties'] is False and 'maxLength' in json.dumps(claim)
+    assert claim['additionalProperties'] is False
+    # Live 2026-12-29: gemini-3.5-flash-lite answers 400 "too many states" when the size limits are
+    # sent. The local validator still enforces them.
+    assert not any(f'"{key}"' in text for key in ('maxItems', 'minItems', 'maxLength', 'minLength'))
+    assert 'maxLength' in json.dumps(original)
+
+
+CASE, HISTORY, PROCEDURE = ('ev_' + c * 32 for c in 'abc')
+
+
+def found(evidence_id, kind):
+    return dict(evidence_id=evidence_id, kind=kind, text='T', facts=[], returned_count=1, eligible_count=1,
+                truncated=False)
+
+
+def variants(items):
+    """Claim variants of a section as {kind: allowed evidence ids}."""
+    return {v['properties']['kind']['enum'][0]: v['properties']['evidence_refs']['items']['enum']
+            for v in items.get('anyOf', [items])}
+
+
+def test_schema_offers_only_evidence_returned_in_this_attempt():
+    # Live 2026-12-29: the model mistyped an evidence id, cited a procedure for an observation and
+    # invented facts for a procedure; each one makes the local validator reject the whole report.
+    schema = gemini_schema([found(CASE, 'case_fact'), found(HISTORY, 'history'), found(PROCEDURE, 'procedure'),
+                            found(PROCEDURE, 'procedure')])
+    sections = schema['properties']
+    assert variants(sections['observed_facts']['items']) == {'observation': [CASE, HISTORY]}
+    assert variants(sections['alternative_explanations']['items']) == {'hypothesis': [CASE, HISTORY]}
+    assert variants(sections['recommended_checks']['items']) == {'procedure': [PROCEDURE]}
+    everything = {'observation': [CASE, HISTORY], 'hypothesis': [CASE, HISTORY], 'procedure': [PROCEDURE]}
+    assert variants(sections['summary']['items']) == variants(sections['risk_indicators']['items']) == everything
+    assert sections['citations']['items']['enum'] == [CASE, HISTORY, PROCEDURE]
+    check = sections['recommended_checks']['items']['properties']
+    assert check['quotes']['items']['properties']['evidence_ref']['enum'] == [PROCEDURE]
+    assert 'always []' in check['exact_assertions']['description'].lower()
+    assert gemini_schema() == gemini_schema([])  # no evidence yet: the unbound shape
+
+
+def test_schema_without_procedures_asks_for_no_recommended_checks():
+    sections = gemini_schema([found(CASE, 'case_fact')])['properties']
+    assert variants(sections['summary']['items']) == {'observation': [CASE], 'hypothesis': [CASE]}
+    assert '[]' in sections['recommended_checks']['description']
+    assert sections['citations']['items']['enum'] == [CASE]
+
+
+def test_request_binds_the_schema_to_returned_evidence():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=reply([dict(functionCall=dict(id='fc-1', name='get_case_facts', args={}))]
+                                               if len(seen) == 1 else [dict(text=draft_text())]))
+
+    item = found(CASE, 'case_fact')
+    result = dict(RESULT, evidence=[item], returned_count=1, eligible_count=1)
+    later = messages() + [dict(type='tool_call', call_id='fc-1', name='get_case_facts', arguments={}),
+                          dict(type='tool_result', call_id='fc-1', result=result)]
+    run(handler, [messages(), later])
+    schemas = [body['generationConfig']['responseJsonSchema'] for body in seen]
+    assert schemas == [gemini_schema(), gemini_schema([item])]
+
+
+def test_forced_tool_call_is_sent_without_the_report_format():
+    # Live 2026-12-29: 400 "Forced function calling (ANY mode) with a response mime type:
+    # 'application/json' is unsupported".
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=reply([dict(functionCall=dict(id='p', name='get_case_facts', args={}))]))
+
+    run(handler, [messages()], dict(LIMITS, tool_choice={'type': 'function', 'name': 'get_case_facts'}))
+    assert seen[0]['generationConfig'] == {'maxOutputTokens': 4096}
 
 
 def test_tool_round_trip_keeps_model_content_and_thought_signature():
@@ -203,7 +276,9 @@ DAILY = {'@type': 'type.googleapis.com/google.rpc.QuotaFailure',
     (error(400, 'FAILED_PRECONDITION'), 'provider_access', False, 0, 'http_error'),
     (error(404, 'NOT_FOUND'), 'unsupported_capability', False, 0, 'http_error'),
     (error(400, 'INVALID_ARGUMENT'), 'unsupported_capability', False, 0, 'http_error'),
-    (error(503, 'UNAVAILABLE'), 'provider_failure', True, 0, 'http_error'),
+    (error(503, 'UNAVAILABLE'), 'provider_failure', True, 2, 'http_error'),  # overloaded: wait before a retry
+    (error(503, 'UNAVAILABLE', details=[RETRY]), 'provider_failure', True, 1.5, 'http_error'),
+    (error(500, 'INTERNAL'), 'provider_failure', True, 0, 'http_error'),
 ])
 def test_http_errors(response, code, retryable, retry_after, reason):
     with pytest.raises(ProviderError) as caught:
@@ -280,6 +355,81 @@ def test_workflow_builds_the_google_provider_from_the_binding():
     asyncio.run(provider.aclose())
 
 
+@pytest.mark.parametrize('values,expected', [
+    (dict(provider='google', google_api_key=KEY, google_model=MODEL, request_timeout_seconds=60), 60),
+    (dict(provider='google', google_api_key=KEY, google_model=MODEL), 30),
+    (dict(provider='openai', api_key=KEY, model='m'), 30),
+])
+def test_workflow_gives_google_its_configured_request_timeout(tmp_path, knowledge_factory, values, expected):
+    from uuid import uuid4
+
+    from fraudlens.investigation.knowledge import KnowledgeStore
+    from fraudlens.investigation.models import ROOT
+    from fraudlens.investigation.settings import InvestigationSettings
+    from fraudlens.investigation.workflow import InvestigationService
+    knowledge = KnowledgeStore(tmp_path / 'runtime.sqlite')
+    knowledge.publish(knowledge_factory('missing evidence money'))
+    knowledge.save_configuration(json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json')
+                                            .read_text()))
+    service = InvestigationService(knowledge.repository, knowledge, InvestigationSettings(**values))
+    limits = []
+
+    class Capture:
+        async def next_turn(self, conversation, tools, report_schema, remaining_limits):
+            limits.append(remaining_limits['request_timeout'])
+            raise ProviderError('provider_access')
+
+    service.provider_factory = lambda binding: Capture()
+    context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+    service.create(dict(case_id=context['case_id'], source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                   'local-analyst', str(uuid4()))
+    asyncio.run(service.work_once())
+    assert limits == [expected]
+
+
+@pytest.mark.parametrize('failures,requests,state', [
+    (1, 3, 'needs_information'),  # one retry after 2 s, then tool call and report
+    (2, 2, 'failed'),             # the contract allows one transient retry per attempt
+])
+def test_overloaded_model_is_retried_once_after_a_wait(
+        tmp_path, knowledge_factory, monkeypatch, failures, requests, state):
+    from uuid import uuid4
+
+    from fraudlens.investigation import workflow
+    from fraudlens.investigation.knowledge import KnowledgeStore
+    from fraudlens.investigation.models import ROOT
+    from fraudlens.investigation.provider import scripted_draft
+    from fraudlens.investigation.settings import InvestigationSettings
+    knowledge = KnowledgeStore(tmp_path / 'runtime.sqlite')
+    knowledge.publish(knowledge_factory('missing evidence money'))
+    knowledge.save_configuration(json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json')
+                                            .read_text()))
+    service = workflow.InvestigationService(knowledge.repository, knowledge, InvestigationSettings(
+        provider='google', google_api_key=KEY, google_model=MODEL))
+    waits, sent = [], []
+
+    async def no_wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(workflow.asyncio, 'sleep', no_wait)
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        if len(sent) <= failures:
+            return error(503, 'UNAVAILABLE')
+        if len(sent) == failures + 1:
+            return httpx2.Response(200, json=reply([dict(functionCall=dict(id='c', name='get_case_facts', args={}))]))
+        return httpx2.Response(200, json=reply([dict(text=json.dumps(scripted_draft([], 'needs_information')))]))
+
+    service.provider_factory = lambda binding: GoogleProvider(KEY, MODEL, transport=httpx2.MockTransport(handler))
+    context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+    service.create(dict(case_id=context['case_id'], source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                   'local-analyst', str(uuid4()))
+    done = asyncio.run(service.work_once())
+    assert (done['state'], len(sent), done['budget']['provider_requests']) == (state, requests, requests)
+    assert waits == [2]
+
+
 def test_investigation_reaches_review_with_gemini_shaped_responses(tmp_path, knowledge_factory):
     from uuid import uuid4
 
@@ -340,8 +490,10 @@ def test_synthetic_probe_with_google(clean_env):
         if len(seen) == 1:
             assert body['toolConfig'] == {'functionCallingConfig': {'mode': 'ANY',
                                                                     'allowedFunctionNames': ['get_case_facts']}}
+            assert 'responseMimeType' not in body['generationConfig']
             return httpx2.Response(200, json=reply([dict(functionCall=dict(id='p1', name='get_case_facts', args={}))]))
         assert body['toolConfig'] == {'functionCallingConfig': {'mode': 'NONE'}}
+        assert body['generationConfig']['responseMimeType'] == 'application/json'
         return httpx2.Response(200, json=reply([dict(text=json.dumps(scripted_draft([], 'needs_information')))]))
 
     settings = InvestigationSettings(provider='google', google_api_key=KEY, google_model=MODEL)
