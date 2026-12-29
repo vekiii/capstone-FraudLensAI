@@ -12,7 +12,11 @@ import pytest
 from fraudlens.investigation.context import CaseContextReader, outbound_context
 from fraudlens.investigation.models import SCHEMA, canonical
 from fraudlens.investigation.provider import ProviderError, compile_report_schema
-from fraudlens.investigation.provider_google import GoogleProvider, gemini_schema
+from fraudlens.investigation.provider_google import (
+    GoogleProvider,
+    function_declarations,
+    gemini_schema,
+)
 from fraudlens.investigation.tools import definitions
 
 KEY = 'TEST-KEY-NOT-REAL'
@@ -119,9 +123,24 @@ def test_schema_offers_only_evidence_returned_in_this_attempt():
     assert variants(sections['summary']['items']) == variants(sections['risk_indicators']['items']) == everything
     assert sections['citations']['items']['enum'] == [CASE, HISTORY, PROCEDURE]
     check = sections['recommended_checks']['items']['properties']
-    assert check['quotes']['items']['properties']['evidence_ref']['enum'] == [PROCEDURE]
+    # Ids are listed once per claim: repeating them made Gemini reject the schema from 10 passages on.
+    assert check['quotes']['items']['properties']['evidence_ref'] == {'type': 'string'}
+    assert check['exact_assertions']['items']['properties']['evidence_ref'] == {'type': 'string'}
     assert 'always []' in check['exact_assertions']['description'].lower()
     assert gemini_schema() == gemini_schema([])  # no evidence yet: the unbound shape
+
+
+@pytest.mark.parametrize('count,shared', [(20, True), (21, False), (55, False)])
+def test_schema_shrinks_after_many_searches(count, shared):
+    # Live 2026-12-29, both free Flash-Lite models: 25 passages work and 55 fail ("too many states")
+    # when summary and risk_indicators may also cite procedures; without that, 55 work.
+    passages = [found(f'ev_{i:032x}', 'procedure') for i in range(count)]
+    sections = gemini_schema([found(CASE, 'case_fact'), *passages])['properties']
+    ids = [item['evidence_id'] for item in passages]
+    assert variants(sections['recommended_checks']['items']) == {'procedure': ids}
+    for section in ('summary', 'risk_indicators'):
+        assert ('procedure' in variants(sections[section]['items'])) is shared
+    assert sections['citations']['items']['enum'] == [CASE, *ids]
 
 
 def test_schema_without_procedures_asks_for_no_recommended_checks():
@@ -146,6 +165,16 @@ def test_request_binds_the_schema_to_returned_evidence():
     run(handler, [messages(), later])
     schemas = [body['generationConfig']['responseJsonSchema'] for body in seen]
     assert schemas == [gemini_schema(), gemini_schema([item])]
+
+
+def test_search_tool_asks_for_specific_english_queries():
+    # Live 2026-12-29: with a Serbian prompt the model once searched the English corpus in Serbian
+    # (no_match) and otherwise used queries such as "review" or "fixture".
+    shared = {tool['name']: tool['description'] for tool in definitions()}
+    sent = {tool['name']: tool['description'] for tool in function_declarations(definitions())}
+    assert sent['search_procedures'].startswith(shared['search_procedures'])
+    assert 'in English' in sent['search_procedures'] and 'red flag' in sent['search_procedures']
+    assert {name for name in shared if sent[name] != shared[name]} == {'search_procedures'}
 
 
 def test_forced_tool_call_is_sent_without_the_report_format():
@@ -385,6 +414,40 @@ def test_workflow_gives_google_its_configured_request_timeout(tmp_path, knowledg
                    'local-analyst', str(uuid4()))
     asyncio.run(service.work_once())
     assert limits == [expected]
+
+
+def test_gemini_must_read_the_case_before_it_can_write_a_report(tmp_path, knowledge_factory):
+    # Live 2026-12-29: the model skipped every tool and wrote a report without evidence. It was
+    # rejected, and the repair turn may not call tools, so the attempt could not recover.
+    from uuid import uuid4
+
+    from fraudlens.investigation.knowledge import KnowledgeStore
+    from fraudlens.investigation.models import ROOT
+    from fraudlens.investigation.provider import Turn, scripted_draft
+    from fraudlens.investigation.settings import InvestigationSettings
+    from fraudlens.investigation.workflow import InvestigationService
+    knowledge = KnowledgeStore(tmp_path / 'runtime.sqlite')
+    knowledge.publish(knowledge_factory('missing evidence money'))
+    knowledge.save_configuration(json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json')
+                                            .read_text()))
+    choices = {}
+    for mode, values in (('google', dict(google_api_key=KEY, google_model=MODEL)), ('openai', dict(api_key=KEY, model='m'))):
+        service = InvestigationService(knowledge.repository, knowledge, InvestigationSettings(provider=mode, **values))
+        seen = choices[mode] = []
+
+        class Capture:
+            async def next_turn(self, conversation, tools, report_schema, remaining_limits, seen=seen):
+                seen.append(remaining_limits.get('tool_choice'))
+                if len(conversation) == 1:
+                    return Turn('tools', calls=(dict(call_id='c', name='get_case_facts', arguments={}),))
+                return Turn('draft', draft=scripted_draft(conversation, 'needs_information'))
+
+        service.provider_factory = lambda binding, provider=Capture: provider()
+        context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+        service.create(dict(case_id=context['case_id'], source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                       'local-analyst', str(uuid4()))
+        assert asyncio.run(service.work_once())['state'] == 'needs_information'
+    assert choices == {'google': [{'type': 'function', 'name': 'get_case_facts'}, None], 'openai': [None, None]}
 
 
 @pytest.mark.parametrize('failures,requests,state', [

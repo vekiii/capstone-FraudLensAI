@@ -78,8 +78,6 @@ def _bind_evidence(sections, evidence):
         fields['kind'] = dict(type='string', enum=[kind])
         assertions, quotes = fields['exact_assertions'], fields['quotes']
         fields['evidence_refs']['items'] = dict(type='string', enum=refs)
-        for owner in (assertions, quotes):
-            owner['items']['properties']['evidence_ref'] = dict(type='string', enum=refs)
         assertions['description'] = (
             'Always []: procedure evidence has no facts.' if kind == 'procedure' else
             'Path/value pairs copied unchanged from the facts of an item in evidence_refs; otherwise [].')
@@ -88,8 +86,10 @@ def _bind_evidence(sections, evidence):
 
     allowed = {kind: claim(kind, refs) for kind, refs in (
         ('observation', observed), ('hypothesis', observed), ('procedure', procedures)) if refs}
+    shared = [variant for kind, variant in allowed.items()
+              if kind != 'procedure' or len(procedures) <= MAX_SHARED_PROCEDURES or not observed]
     for section in ('summary', 'risk_indicators'):
-        sections[section]['items'] = dict(anyOf=list(allowed.values()))
+        sections[section]['items'] = dict(anyOf=shared)
     for section, kind in (('observed_facts', 'observation'), ('alternative_explanations', 'hypothesis'),
                           ('recommended_checks', 'procedure')):
         if kind in allowed:
@@ -100,8 +100,23 @@ def _bind_evidence(sections, evidence):
     sections['citations']['description'] = 'Every evidence id used in the claims above, once each, and no others.'
 
 
+# Listed evidence ids are what makes the grammar grow. Measured on both free Flash-Lite models:
+# with procedures allowed in every section 25 passages work and 55 (the most that one attempt
+# can collect) do not; with procedures only in recommended_checks 55 work too.
+MAX_SHARED_PROCEDURES = 20
+
+# The report prompt is Serbian and the corpus is English; small models otherwise search in
+# Serbian or with words that match any document.
+SEARCH_HINT = (
+    ' Searches English AML guidance, regulations and red-flag lists. Always write the query in English, even though '
+    'the report is in another language. Ask one specific question about a transaction pattern, red flag, missing '
+    'customer information or reporting duty that the case facts raise.')
+
+
 def function_declarations(tools):
-    return [dict(name=tool['name'], description=tool['description'], parametersJsonSchema=tool['parameters'])
+    return [dict(name=tool['name'],
+                 description=tool['description'] + (SEARCH_HINT if tool['name'] == 'search_procedures' else ''),
+                 parametersJsonSchema=tool['parameters'])
             for tool in tools]
 
 

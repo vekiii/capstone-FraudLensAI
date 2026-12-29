@@ -565,6 +565,9 @@ class InvestigationService:
                 request_limits = dict(request_timeout=min(cap, limits['request_timeout_seconds'], remaining),
                     max_input_bytes=limits['max_input_bytes'], max_output_tokens=limits['max_output_tokens'],
                     max_response_bytes=limits['max_response_bytes'])
+                if binding['provider_mode'] == 'google' and len(messages) == 1:
+                    # Small Gemini models may otherwise write a report before reading the case.
+                    request_limits['tool_choice'] = dict(type='function', name='get_case_facts')
                 if repairs or sequence == limits['max_provider_requests']:
                     # Tool gathering cannot consume the last chance to draft.
                     request_limits['tool_choice'] = 'none'
