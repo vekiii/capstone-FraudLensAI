@@ -57,7 +57,7 @@ Follow the [Windows demo guide](evidence/tasks/capstone-evening-demo-guide.md) f
 
 Reports can use Gemini through a free Google AI Studio key instead of OpenAI. Add
 `INVESTIGATION_PROVIDER=google`, `GEMINI_API_KEY` and `GEMINI_MODEL` (for example
-`gemini-3.8-flash`) to `.env`, then run the synthetic probe:
+`gemini-3.5-flash-lite`) to `.env`, then run the synthetic probe:
 `uv run --locked --group investigation python -m fraudlens.investigation.cli probe-provider --synthetic-only`
 with `PYTHONPATH=backend/src`. The free tier is for synthetic data only, because Google
 uses free-tier content to improve its products. See the

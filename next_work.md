@@ -1,3 +1,34 @@
+## Gemini izveštaji rade uživo — 30. decembar 2026.
+
+Tok sa besplatnim Gemini modelom radi na fixture slučajevima i na pravim slučajevima iz
+dataseta. Grana je `feature/gemini-live-reports` (`57cf4a4`, `b57cb27`, `4c34c6c`), nije
+push-ovana. Ovo zamenjuje sledeći korak iz odeljka od 4. decembra: živa provera je urađena.
+
+- Sa završnim kodom završeno je 13/13 istraga na slučajevima iz dataseta. Obe istorije su
+  pročitane u 12/12 (pre 3/8), a rizici se oslanjaju na istoriju u 12/12 (pre 0/8).
+- Duge istorije su se skraćivale na najstarije događaje, pa LLM često nije video
+  poslednja 24 sata. Gemini sada dobija najnovije; OpenAI i test provider su isti kao pre.
+- Milan je ručno probao aplikaciju. Od tri pokušaja jedan je stigao do
+  `ready_for_review`, a dva su pala jer je Google dvaput zaredom vratio 503. Tada istragu
+  treba ponovo pokrenuti.
+- Preporučen model je `gemini-3.5-flash-lite`, uz 8.192 izlazna tokena i 60 s po zahtevu.
+- Testovi: 127 u izmenjenim delovima prolazi. Ceo backend: 1.524 prošlo, a istih 57 ne
+  prolazi kao pre izmena (nema `lightgbm`, druga verzija Python-a, jedan CRLF test).
+
+[Dokaz](evidence/tasks/report-provider-google-live-2026-12-30.md),
+[odluka i podešavanja](docs/decisions/report-provider-google.md).
+
+Sledeći korak: tim odlučuje da li i OpenAI treba da dobija najnovije događaje. To traži
+novu verziju evaluacije, jer zamrznuti test očekuje najstarije.
+
+Otvoreno:
+- Mali modeli ponekad pogrešno porede iznose, a preporučene provere su često opšte.
+  Pouzdanije bi bilo da poređenja računa kod.
+- Kvalitet Gemini izveštaja nije izmeren na evaluacionom skupu.
+- Posle dva 503 istraga pada. Više pokušaja menja dogovorena ograničenja.
+- Grana sa RAG korpusom v2 nije spojena sa `main`; očekuju se konflikti u `knowledge.py`
+  i `next_work.md`.
+
 ## Google Gemini kao provider za izveštaje — 4. decembar 2026.
 
 `INVESTIGATION_PROVIDER=google` piše izveštaje Gemini modelom preko `generateContent`
