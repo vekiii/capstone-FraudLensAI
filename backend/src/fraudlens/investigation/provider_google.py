@@ -110,7 +110,7 @@ MAX_SHARED_PROCEDURES = 20
 SEARCH_HINT = (
     ' Searches English AML guidance, regulations and red-flag lists. Always write the query in English, even though '
     'the report is in another language. Ask one specific question about a transaction pattern, red flag, missing '
-    'customer information or reporting duty that the case facts raise.')
+    'customer information or reporting duty that the case facts or account history raise.')
 
 
 def function_declarations(tools):
@@ -118,6 +118,15 @@ def function_declarations(tools):
                  description=tool['description'] + (SEARCH_HINT if tool['name'] == 'search_procedures' else ''),
                  parametersJsonSchema=tool['parameters'])
             for tool in tools]
+
+
+def open_tools(tools, messages):
+    """The tools that can still return something new: a repeated read only spends the budget."""
+    calls = [item for item in messages if item['type'] == 'tool_call']
+    done = {call['name'] for call in calls if call['name'] == 'get_case_facts'}
+    if {call['arguments'].get('account_side') for call in calls} >= {'sender', 'receiver'}:
+        done.add('get_account_history')
+    return [tool for tool in tools if tool['name'] not in done]
 
 
 def _retry_delay(value):
@@ -216,7 +225,7 @@ class GoogleProvider:
             evidence = [item for message in messages if message['type'] == 'tool_result'
                         for item in message['result']['evidence']]
             generation.update(responseMimeType='application/json', responseJsonSchema=gemini_schema(evidence))
-        payload = dict(contents=pending, tools=[dict(functionDeclarations=function_declarations(tools))],
+        payload = dict(contents=pending, tools=[dict(functionDeclarations=function_declarations(open_tools(tools, messages)))],
                        toolConfig=dict(functionCallingConfig=calling), generationConfig=generation, store=False)
         if self.prompt:
             payload['systemInstruction'] = dict(parts=[dict(text=self.prompt)])

@@ -8,6 +8,7 @@ import json
 import math
 import sqlite3
 import time
+from collections import deque
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal, localcontext
@@ -152,7 +153,7 @@ class DatasetReader:
         context['context_revision'] = context_digest(context)
         return validate('InvestigationContext', context)
 
-    def read(self, context, account_side, limit=50):
+    def read(self, context, account_side, limit=50, newest=False):
         context = validate('InvestigationContext', context)
         if context['source_mode'] != 'dataset' or account_side not in ('sender', 'receiver') or type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError('Invalid dataset history scope')
@@ -168,7 +169,7 @@ class DatasetReader:
         identity = tx[account_side]
         cutoff = instant(history['cutoff']).replace(second=0, microsecond=0)
         start = instant(history['cutoff']) - timedelta(days=7)
-        events, totals, count = [], {}, 0
+        events, totals, count = deque(maxlen=limit if newest else None), {}, 0
         try:
             with self.connection(self.dataset_store) as db, localcontext() as decimal_context, ExitStack() as stack:
                 decimal_context.prec = 200  # exact permitted decimal strings + population sums
@@ -212,13 +213,13 @@ class DatasetReader:
                         bucket = totals.setdefault(direction, {})
                         bucket[currency] = bucket.get(currency, Decimal(0)) + value
                         count += 1
-                        if len(events) < limit:
+                        if newest or len(events) < limit:
                             events.append(dict(transaction_id=row[0], occurred_at=timestamp(source_instant(row[1])),
                                                event_time_raw=row[2], time_basis=row[3], direction=direction,
                                                bank=identity['bank'], account=identity['account'], amount=amount, currency=currency))
         except (OSError, sqlite3.Error):
             return unavailable()
         return dict(availability='available', coverage=history['coverage'], cutoff=history['cutoff'],
-                    start=history['start'], lookback_days=7, events=events, returned_count=len(events),
+                    start=history['start'], lookback_days=7, events=list(events), returned_count=len(events),
                     eligible_count=count, truncated=count > len(events),
                     totals={d: {c: format(v, 'f') for c, v in currencies.items()} for d, currencies in totals.items()})

@@ -56,10 +56,11 @@ class HistoryReader:
         self.accounts = copy.deepcopy(accounts) if accounts is not None else json.loads(
             (FIXTURES / 'contexts.json').read_text())['accounts']
 
-    def read(self, context, account_side, limit=50):
+    def read(self, context, account_side, limit=50, newest=False):
+        """At most ``limit`` events in time order: the oldest, or with ``newest`` the latest ones."""
         context = validate('InvestigationContext', context)
         if context['source_mode'] == 'dataset' and self.dataset_reader is not None:
-            return self.dataset_reader.read(context, account_side, limit)
+            return self.dataset_reader.read(context, account_side, limit, newest)
         if account_side not in ('sender', 'receiver') or type(limit) is not int or not 1 <= limit <= 50:
             raise ValueError('Invalid history arguments')
         history = context['history']
@@ -88,7 +89,7 @@ class HistoryReader:
             totals[currency] = totals.get(currency, Decimal(0)) + value
         events = [{key: event[key] for key in
                    ('transaction_id', 'occurred_at', 'bank', 'account', 'amount', 'currency')}
-                  for event in eligible[:limit]]
+                  for event in (eligible[-limit:] if newest else eligible[:limit])]
         return dict(availability='available', coverage=history['coverage'], cutoff=history['cutoff'],
                     start=start.isoformat().replace('+00:00', 'Z'), lookback_days=7,
                     events=events, returned_count=len(events), eligible_count=len(eligible),

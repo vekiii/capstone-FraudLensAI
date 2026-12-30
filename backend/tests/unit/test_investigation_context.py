@@ -92,6 +92,20 @@ def test_history_empty_unavailable_and_truncated():
             reader.read(available(), 'sender', limit)
 
 
+def test_cut_history_can_keep_the_events_closest_to_the_transaction():
+    # 2026-12-29: 65 of 130 published histories were cut to their oldest events, and 52 of those
+    # showed nothing from the last 24 hours, the window that the model score is based on.
+    times = [f'2026-01-04T{i // 60:02d}:{i % 60:02d}:00Z' for i in range(60)]
+    reader = HistoryReader(events=[event(i, time) for i, time in enumerate(times, 2)], accounts={
+        'CASE-001': {'sender': {'bank': 'AUTHORED-A', 'account': '001'}}})
+    assert [item['occurred_at'] for item in reader.read(available(), 'sender', 50)['events']] == times[:50]
+    result = reader.read(available(), 'sender', 50, newest=True)
+    assert [item['occurred_at'] for item in result['events']] == times[-50:]  # still in time order
+    assert (result['returned_count'], result['eligible_count'], result['truncated']) == (50, 60, True)
+    assert result['totals'] == {'EUR': '60.00'}
+    assert [item['occurred_at'] for item in reader.read(available(), 'sender', 1, newest=True)['events']] == times[-1:]
+
+
 def test_history_currencies_separate():
     result = HistoryReader(events=[event(2), event(3, currency='USD')], accounts={
         'CASE-001': {'sender': {'bank': 'AUTHORED-A', 'account': '001'}}}).read(available(), 'sender', 50)

@@ -73,6 +73,20 @@ def test_real_reader_wiring_and_exact_projection(published):
     assert result['history']['coverage'] == 'unavailable'  # empty source != known empty account history
 
 
+def test_cut_dataset_history_can_keep_the_newest_events(published):
+    ctx, _, _ = published
+    add_event(published, 90, '2025-12-25T09:59:00+00:00')
+    for i in range(1, 53):
+        add_event(published, i, f'2026-01-01T08:{i:02d}:00+00:00')
+    reader = adapter(published)
+    context = reader.resolve(ctx['case_id'], ctx['snapshot_ref'])
+    for newest, kept in ((False, range(1, 51)), (True, range(3, 53))):
+        result = HistoryReader(dataset_reader=reader).read(context, 'sender', 50, newest)
+        assert (result['returned_count'], result['eligible_count'], result['truncated']) == (50, 52, True)
+        assert [event['event_time_raw'][-2:] for event in result['events']] == [f'{i:02d}' for i in kept]
+    assert result['totals'] == {'outgoing': {'Australian Dollar': '63.9600'}}
+
+
 @pytest.mark.parametrize('mutation', ['run', 'dataset', 'transaction', 'time', 'scale', 'kind', 'sum', 'private'])
 def test_published_semantic_corruption_fails_closed(published, mutation):
     ctx, runs, _ = published

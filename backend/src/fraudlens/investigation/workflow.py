@@ -65,6 +65,21 @@ def event(db, attempt, operation, **values):
                (attempt, canonical(dict(operation=operation, timestamp=instant(), **values)).decode()))
 
 
+def _required_read(messages, context):
+    """The tool that a small Gemini model must call next, or None when it may choose.
+
+    Without this it wrote a report before reading the case, and 5 of 8 live reports on
+    dataset cases never opened the receiver's history. One repeated side is tolerated.
+    """
+    calls = [item for item in messages if item['type'] == 'tool_call']
+    if not calls:
+        return 'get_case_facts'
+    sides = {call['arguments'].get('account_side') for call in calls if call['name'] == 'get_account_history'}
+    if context['history']['availability'] == 'available' and len(sides) < 2 and len(calls) < 4:
+        return 'get_account_history'
+    return None
+
+
 class InvestigationService:
     def __init__(self, repository, knowledge, settings=None, provider_factory=None, history_reader=None):
         self.repo, self.knowledge = repository, knowledge
@@ -170,6 +185,8 @@ class InvestigationService:
         prompt = (prompt_dir / f'investigation-{base_version}.md').read_text(encoding='utf-8')
         if prompt_version == 'v7':
             prompt += '\n\n' + (prompt_dir / 'investigation-missing-evidence-v1.md').read_text(encoding='utf-8')
+        if self.settings.provider == 'google':
+            prompt += '\n\n' + (prompt_dir / 'report-evidence-use-v1.md').read_text(encoding='utf-8')
         if self.settings.semantic_retrieval:
             prompt += '\n\n' + (ROOT / 'prompts/application/semantic-worker-addendum-v1.md').read_text(encoding='utf-8')
         if self.settings.report_parallel_tools:
@@ -200,6 +217,10 @@ class InvestigationService:
             binding['report_reasoning_effort'] = self.settings.report_reasoning_effort
         if prompt_version in ('v6', 'v7'):
             binding['history_bounds_version'] = 1
+        if self.settings.provider == 'google':
+            # A cut history otherwise shows only its oldest events. Bound per run: saved
+            # evidence and the frozen evaluation keep the original selection.
+            binding['history_selection'] = 'newest'
         if self.settings.semantic_retrieval:
             from fraudlens.investigation.retrieval_semantic_v6 import (
                 policy_identity,
@@ -360,7 +381,8 @@ class InvestigationService:
             history_reader=self.history_reader if (binding.get('history_bounds_version') == 1
                 or binding.get('local_contribution_sidecar') is not None) else None,
             history_bounds=binding.get('history_bounds_version') == 1,
-            local_sidecar=binding.get('local_contribution_sidecar'))
+            local_sidecar=binding.get('local_contribution_sidecar'),
+            newest_history=binding.get('history_selection') == 'newest')
         for item in items:
             if item['content_sha256'] != content_digest(item):
                 raise ValueError('stale_snapshot')
@@ -548,7 +570,8 @@ class InvestigationService:
             executor = ToolExecutor(self.repo, attempt_id, owner, context, self.knowledge,
                                     binding['corpus_version'], binding['retrieval_version'],self.history_reader,
                                     history_bounds=binding.get('history_bounds_version') == 1,
-                                    local_sidecar=sidecar)
+                                    local_sidecar=sidecar,
+                                    newest_history=binding.get('history_selection') == 'newest')
             while True:
                 view = self.read(attempt_id)
                 remaining = deadline - time.monotonic()
@@ -565,10 +588,12 @@ class InvestigationService:
                 request_limits = dict(request_timeout=min(cap, limits['request_timeout_seconds'], remaining),
                     max_input_bytes=limits['max_input_bytes'], max_output_tokens=limits['max_output_tokens'],
                     max_response_bytes=limits['max_response_bytes'])
-                if binding['provider_mode'] == 'google' and len(messages) == 1:
-                    # Small Gemini models may otherwise write a report before reading the case.
-                    request_limits['tool_choice'] = dict(type='function', name='get_case_facts')
-                if repairs or sequence == limits['max_provider_requests']:
+                required = _required_read(messages, context) if binding['provider_mode'] == 'google' else None
+                if required:
+                    request_limits['tool_choice'] = dict(type='function', name=required)
+                # Gemini drafts often need the one allowed repair, so gathering stops a request earlier.
+                spare = int(binding['provider_mode'] == 'google' and not required)
+                if repairs or sequence >= limits['max_provider_requests'] - spare:
                     # Tool gathering cannot consume the last chance to draft.
                     request_limits['tool_choice'] = 'none'
                 try:

@@ -156,9 +156,23 @@ def test_history_truncation_totals_and_aliases(harness):
     assert payload['totals'] == {'EUR': '32.00', 'USD': '31.00'}
     assert payload['totals_scope'] == 'per_currency_permitted_lookback_before_truncation'
     assert len(payload['events']) == item['returned_count']
+    assert [event['transaction_id'] for event in payload['events']] == [
+        f'TX-{i:03d}' for i in range(2, 2 + item['returned_count'])]
     for event in payload['events']:
         assert 'account' not in event and 'bank' not in event
         assert event['account_alias'].startswith('account_')
+
+
+def test_newest_history_drops_the_oldest_events_at_the_byte_limit(harness):
+    repo, attempt, ctx, history, _ = harness
+    executor = ToolExecutor(repo, attempt['attempt_id'], 'worker', ctx, None, None, None, history, newest_history=True)
+    executor.execute('history', 'get_account_history', {'account_side': 'sender'})
+    item = evidence_rows(repo, attempt)[0]
+    payload = json.loads(item['text'])
+    assert 0 < item['returned_count'] < 50 and item['truncated'] is True and item['eligible_count'] == 63
+    assert [event['transaction_id'] for event in payload['events']] == [
+        f'TX-{i:03d}' for i in range(65 - item['returned_count'], 65)]
+    assert payload['totals'] == {'EUR': '32.00', 'USD': '31.00'}
 
 
 def test_unavailable_history_is_not_empty_available_history(harness):

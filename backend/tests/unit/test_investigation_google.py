@@ -16,6 +16,7 @@ from fraudlens.investigation.provider_google import (
     GoogleProvider,
     function_declarations,
     gemini_schema,
+    open_tools,
 )
 from fraudlens.investigation.tools import definitions
 
@@ -165,6 +166,9 @@ def test_request_binds_the_schema_to_returned_evidence():
     run(handler, [messages(), later])
     schemas = [body['generationConfig']['responseJsonSchema'] for body in seen]
     assert schemas == [gemini_schema(), gemini_schema([item])]
+    offered = [{tool['name'] for tool in body['tools'][0]['functionDeclarations']} for body in seen]
+    assert offered == [{'get_case_facts', 'get_account_history', 'search_procedures'},
+                       {'get_account_history', 'search_procedures'}]
 
 
 def test_search_tool_asks_for_specific_english_queries():
@@ -175,6 +179,22 @@ def test_search_tool_asks_for_specific_english_queries():
     assert sent['search_procedures'].startswith(shared['search_procedures'])
     assert 'in English' in sent['search_procedures'] and 'red flag' in sent['search_procedures']
     assert {name for name in shared if sent[name] != shared[name]} == {'search_procedures'}
+
+
+@pytest.mark.parametrize('calls,offered', [
+    ([], ['get_account_history', 'get_case_facts', 'search_procedures']),
+    ([('get_case_facts', {}), ('get_account_history', {'account_side': 'sender'})],
+     ['get_account_history', 'search_procedures']),
+    ([('get_case_facts', {}), ('get_account_history', {'account_side': 'sender'}),
+      ('get_account_history', {'account_side': 'receiver'}), ('search_procedures', {'query': 'a'})],
+     ['search_procedures']),
+])
+def test_finished_reads_are_not_offered_again(calls, offered):
+    # Live 2026-12-29: gemini-3.1-flash-lite read the case and both histories twice, so all
+    # 8 requests were spent before its report could be repaired.
+    messages = [dict(type='tool_call', call_id=f'c{i}', name=name, arguments=arguments)
+                for i, (name, arguments) in enumerate(calls)]
+    assert sorted(tool['name'] for tool in open_tools(definitions(), messages)) == offered
 
 
 def test_forced_tool_call_is_sent_without_the_report_format():
@@ -448,6 +468,152 @@ def test_gemini_must_read_the_case_before_it_can_write_a_report(tmp_path, knowle
                        'local-analyst', str(uuid4()))
         assert asyncio.run(service.work_once())['state'] == 'needs_information'
     assert choices == {'google': [{'type': 'function', 'name': 'get_case_facts'}, None], 'openai': [None, None]}
+
+
+def google_service(tmp_path, knowledge_factory, mode='google', **options):
+    from fraudlens.investigation.knowledge import KnowledgeStore
+    from fraudlens.investigation.models import ROOT
+    from fraudlens.investigation.settings import InvestigationSettings
+    from fraudlens.investigation.workflow import InvestigationService
+    knowledge = KnowledgeStore(tmp_path / f'{mode}.sqlite')
+    knowledge.publish(knowledge_factory('missing evidence money'))
+    knowledge.save_configuration(json.loads((ROOT / 'data/knowledge/fraudlens-aml-knowledge-v1/retrieval.json')
+                                            .read_text()))
+    values = dict(google_api_key=KEY, google_model=MODEL) if mode == 'google' else dict(api_key=KEY, model='m')
+    return InvestigationService(knowledge.repository, knowledge, InvestigationSettings(provider=mode, **values, **options))
+
+
+HISTORY_CALL = {'type': 'function', 'name': 'get_account_history'}
+CASE_CALL = {'type': 'function', 'name': 'get_case_facts'}
+
+
+@pytest.mark.parametrize('mode,available,sides,expected', [
+    ('google', True, ['sender', 'receiver'], [CASE_CALL, HISTORY_CALL, HISTORY_CALL, None]),
+    # A model that repeats one side gets one more chance and is then left alone.
+    ('google', True, ['sender', 'sender', 'sender'], [CASE_CALL, HISTORY_CALL, HISTORY_CALL, HISTORY_CALL, None]),
+    ('google', False, [], [CASE_CALL, None]),  # nothing to read
+    ('openai', True, ['sender'], [None, None, None]),
+])
+def test_gemini_must_read_both_account_histories(tmp_path, knowledge_factory, mode, available, sides, expected):
+    # Live 2026-12-29: 5 of 8 reports on dataset cases never opened the receiver's history.
+    from uuid import uuid4
+
+    from fraudlens.investigation.models import context_digest
+    from fraudlens.investigation.provider import Turn, scripted_draft
+    service = google_service(tmp_path, knowledge_factory, mode)
+    context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+    if available:
+        context['history'].update(availability='available', coverage='full', cutoff='2026-01-05T09:15:00Z',
+                                  start='2025-12-29T09:15:00Z', reason='Authored test history')
+        context['context_revision'] = context_digest(context)
+    service.context_reader.resolve = lambda *args: context
+    plan = [('get_case_facts', {})] + [('get_account_history', {'account_side': side}) for side in sides]
+    seen = []
+
+    class Capture:
+        async def next_turn(self, conversation, tools, report_schema, remaining_limits):
+            seen.append(remaining_limits.get('tool_choice'))
+            if len(seen) <= len(plan):
+                name, arguments = plan[len(seen) - 1]
+                return Turn('tools', calls=(dict(call_id=f'c{len(seen)}', name=name, arguments=arguments),))
+            return Turn('draft', draft=scripted_draft(conversation, 'needs_information'))
+
+    service.provider_factory = lambda binding: Capture()
+    service.create(dict(case_id=context['case_id'], source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                   'local-analyst', str(uuid4()))
+    assert asyncio.run(service.work_once())['state'] == 'needs_information'
+    assert seen == expected
+
+
+@pytest.mark.parametrize('mode,state,choices', [
+    ('google', 'needs_information', [CASE_CALL, None, None, None, None, None, 'none', 'none']),
+    ('openai', 'failed', [None] * 7 + ['none']),  # unchanged: the draft may use the last request
+])
+def test_gemini_keeps_one_request_for_the_repair(tmp_path, knowledge_factory, mode, state, choices):
+    # Live 2026-12-30: extra searches left no request for repairing a citation list.
+    from uuid import uuid4
+
+    from fraudlens.investigation.provider import Turn, scripted_draft
+    service = google_service(tmp_path, knowledge_factory, mode)
+    context = service.context_reader.resolve('CASE-001', 'fixture', None)
+    seen, drafts = [], []
+
+    class Searching:
+        async def next_turn(self, conversation, tools, report_schema, remaining_limits):
+            seen.append(remaining_limits.get('tool_choice'))
+            if seen[-1] != 'none':
+                name, arguments = (('get_case_facts', {}) if len(seen) == 1 else
+                                   ('search_procedures', {'query': f'missing evidence {len(seen)}'}))
+                return Turn('tools', calls=(dict(call_id=f'c{len(seen)}', name=name, arguments=arguments),))
+            draft = scripted_draft(conversation, 'needs_information')
+            drafts.append(draft)
+            return Turn('draft', draft=draft if len(drafts) > 1 else {**draft, 'limitations': []})
+
+    service.provider_factory = lambda binding: Searching()
+    service.create(dict(case_id='CASE-001', source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                   'local-analyst', str(uuid4()))
+    assert asyncio.run(service.work_once())['state'] == state
+    assert seen == choices
+
+
+@pytest.mark.parametrize('mode,kept', [('google', slice(-15, None)), ('openai', slice(0, 15))])
+def test_retry_reuses_a_cut_history_with_the_selection_of_its_own_run(tmp_path, knowledge_factory, mode, kept):
+    # A retry recomputes the saved history; another selection would reject it as stale.
+    from uuid import uuid4
+
+    from fraudlens.investigation.context import HistoryReader
+    from fraudlens.investigation.models import context_digest
+    from fraudlens.investigation.provider import Turn, scripted_draft
+    service = google_service(tmp_path, knowledge_factory, mode, report_prompt='v6')
+    context = CaseContextReader().resolve('CASE-001', 'fixture', None)
+    context['history'].update(availability='available', coverage='full', cutoff='2026-01-05T09:15:00Z',
+                              start='2025-12-29T09:15:00Z', reason='Authored test history')
+    context['context_revision'] = context_digest(context)
+    service.context_reader.resolve = lambda *args: context
+    ids = [f'TX-{i:03d}' for i in range(2, 162)]
+    service.history_reader = HistoryReader(
+        events=[dict(transaction_id=name, occurred_at='2026-01-04T09:15:00Z', bank='B', account='1', amount='1.00',
+                     currency='EUR') for name in ids],
+        accounts={'CASE-001': {side: {'bank': 'B', 'account': '1'} for side in ('sender', 'receiver')}})
+    plan = [('get_case_facts', {}), ('get_account_history', {'account_side': 'sender'}),
+            ('get_account_history', {'account_side': 'receiver'})]
+
+    class Scripted:
+        async def next_turn(self, conversation, tools, report_schema, remaining_limits):
+            step = sum(item['type'] == 'tool_call' for item in conversation)
+            if step < len(plan):
+                return Turn('tools', calls=(dict(call_id=f'c{step}', name=plan[step][0], arguments=plan[step][1]),))
+            return Turn('draft', draft=scripted_draft(conversation, 'needs_information'))
+
+    service.provider_factory = lambda binding: Scripted()
+    service.create(dict(case_id='CASE-001', source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                   service.settings.analyst, str(uuid4()))
+    parent = asyncio.run(service.work_once())
+    assert parent['state'] == 'needs_information'
+    child = service.retry(parent['attempt_id'], parent['revision'], True, service.settings.analyst, str(uuid4()))
+    histories = [json.loads(item['text'])['events'] for item in service.evidence(child['attempt_id'])
+                 if item['kind'] == 'history']
+    assert len(histories) == 2
+    for events in histories:
+        assert 15 <= len(events) < 50
+        assert [event['transaction_id'] for event in events][kept] == ids[kept]
+
+
+def test_gemini_prompt_explains_how_to_use_the_history(tmp_path, knowledge_factory):
+    from uuid import uuid4
+
+    from fraudlens.investigation.models import ROOT, digest
+    folder = ROOT / 'prompts/application'
+    base = (folder / 'investigation-v4.md').read_text(encoding='utf-8')
+    addendum = (folder / 'report-evidence-use-v1.md').read_text(encoding='utf-8')
+    for mode, expected in (('google', base + '\n\n' + addendum), ('openai', base)):
+        service = google_service(tmp_path, knowledge_factory, mode)
+        context = service.context_reader.resolve('CASE-001', 'fixture', None)
+        view = service.create(dict(case_id='CASE-001', source_mode='fixture', snapshot_ref=context['snapshot_ref']),
+                              'local-analyst', str(uuid4()))
+        binding = service.binding(view['attempt_id'])
+        assert (binding['prompt'], binding['prompt_version']) == (expected, digest(expected))
+        assert binding.get('history_selection') == ('newest' if mode == 'google' else None)
 
 
 @pytest.mark.parametrize('failures,requests,state', [

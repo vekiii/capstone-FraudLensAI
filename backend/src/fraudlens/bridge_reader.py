@@ -114,11 +114,11 @@ class BridgeReader:
             raise ValueError('Bridge context mismatch')
         return context
 
-    def read(self, context, account_side, limit=50):
+    def read(self, context, account_side, limit=50, newest=False):
         current = self.resolve(context['case_id'], context['snapshot_ref'])
         if current['context_revision'] != context['context_revision']:
             raise ValueError('stale_snapshot')
-        return self.reader.read(context, account_side, limit)
+        return self.reader.read(context, account_side, limit, newest)
 
     def detail(self, case_id, snapshot_ref=None):
         context = self.resolve(case_id, snapshot_ref)

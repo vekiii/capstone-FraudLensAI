@@ -74,7 +74,7 @@ def provider_evidence(item):
 class ToolExecutor:
     def __init__(self, repository, attempt_id, owner, context, knowledge,
                  corpus_version, retrieval_version, history_reader=None, *, history_bounds=False,
-                 local_sidecar=None):
+                 local_sidecar=None, newest_history=False):
         self.repo, self.attempt_id, self.owner = repository, attempt_id, owner
         self.context = validate('InvestigationContext', context)
         self.attempt = repository.get(attempt_id)
@@ -84,6 +84,7 @@ class ToolExecutor:
         self.history_reader = history_reader or HistoryReader()
         self.history_bounds = history_bounds
         self.local_sidecar = local_sidecar
+        self.newest_history = newest_history
 
     def _item(self, kind, text, exact_facts, returned=1, eligible=1,
               truncated=False, passage=None, history=None):
@@ -127,7 +128,8 @@ class ToolExecutor:
         return items, self._result(items, len(items), len(items), False)
 
     def _history(self, side):
-        raw = self.history_reader.read(self.context, side, 50)
+        selection = {'newest': True} if self.newest_history else {}
+        raw = self.history_reader.read(self.context, side, 50, **selection)
         projection = outbound_context(self.context, self.attempt['run_id'])
         alias = projection['transaction'][side + '_alias']
         body = {key: copy.deepcopy(raw[key]) for key in
@@ -166,7 +168,7 @@ class ToolExecutor:
                 return [item], result
             if not body['events']:
                 raise ValueError('tool_result_too_large')
-            body['events'].pop()
+            body['events'].pop(0 if self.newest_history else -1)
             body['truncated'] = True
 
     def _search(self, query, found=None):
